@@ -17,6 +17,7 @@ import { LocalCanvas } from './LocalCanvas'
 import { DialogNodeEditor, dialogValues } from './DialogNodeEditor'
 import { useOutsideInspector } from './useOutsideInspector'
 import { useDeleteNode } from './useDeleteNode'
+import { useCanvasTheme } from './useCanvasTheme'
 import { isLocalFlow } from '../flows/localFlows'
 
 interface Version { id: string; flowId: string; number: number; state?: string; name?: string; createdAt: string }
@@ -59,6 +60,7 @@ function addVisualNodes(diagram: Diagram, nodes: VisualNode[]): DiagramNode[] {
 function Canvas({ flowId, source, canEdit, onDirtyChange, onSavingChange }: { flowId: string; source: string | null; canEdit: boolean; onDirtyChange: (dirty: boolean) => void; onSavingChange: (saving: boolean) => void }) {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
+  const { theme, toggle } = useCanvasTheme()
   const queryKey = ['editor', flowId, source]
   const snapshot = useQuery({ queryKey, queryFn: ({ signal }) => loadEditor(flowId, source, signal), staleTime: Infinity, refetchOnWindowFocus: false })
   const [nodes, setNodes] = useState<VisualNode[]>([])
@@ -136,18 +138,18 @@ function Canvas({ flowId, source, canEdit, onDirtyChange, onSavingChange }: { fl
   const edges = useMemo(() => snapshot.data?.diagram.edges.map(edge => ({
     id: edge.id, source: edge.source, target: edge.target,
     label: relationLabels[edge.data.relation] ?? edge.data.relation,
-    labelStyle: { fill: '#e4e4eb', fontSize: 11, fontWeight: 600 },
-    labelBgStyle: { fill: '#1e1e23', fillOpacity: 0.96 },
+    labelStyle: { fill: 'var(--cv-text)', fontSize: 11, fontWeight: 600 },
+    labelBgStyle: { fill: 'var(--cv-surface)', fillOpacity: 0.96 },
     labelBgPadding: [8, 5] as [number, number],
     labelBgBorderRadius: 6,
     animated: false,
-    style: { stroke: edge.data.relation === 'JUMP' ? '#fbbf24' : edge.data.relation === 'PARENT' ? '#34d399' : '#a1a1b1', strokeWidth: 1.5, strokeDasharray: edge.data.relation === 'EVALUATION_ORDER' ? '6 4' : undefined },
+    style: { stroke: edge.data.relation === 'JUMP' ? '#fbbf24' : edge.data.relation === 'PARENT' ? '#34d399' : '#7c8494', strokeWidth: 1.5, strokeDasharray: edge.data.relation === 'EVALUATION_ORDER' ? '6 4' : undefined },
   })) ?? [], [snapshot.data])
 
   if (snapshot.isPending) return <div className="panel" role="status">Carregando diagrama...</div>
   if (snapshot.isError && !snapshot.data) {
     const missingDraft = snapshot.error instanceof ApiError && snapshot.error.problem?.code === 'DRAFT_NOT_FOUND'
-    return <div className="canvas-workspace"><div className="canvas-stage"><CanvasMenu canCreate={false} onCreate={() => {}} /><div className="panel canvas-error"><p role="alert">{missingDraft ? 'Este fluxo ainda não possui rascunho. Selecione uma versão pronta para visualizar seu diagrama.' : snapshot.error instanceof EditorLoadError ? snapshot.error.message : errorMessage(snapshot.error)}</p><Button variant="outline" onClick={() => void snapshot.refetch()}>Tentar novamente</Button></div></div></div>
+    return <div className="canvas-workspace" data-theme={theme}><div className="canvas-stage"><CanvasMenu canCreate={false} onCreate={() => {}} /><div className="panel canvas-error"><p role="alert">{missingDraft ? 'Este fluxo ainda não possui rascunho. Selecione uma versão pronta para visualizar seu diagrama.' : snapshot.error instanceof EditorLoadError ? snapshot.error.message : errorMessage(snapshot.error)}</p><Button variant="outline" onClick={() => void snapshot.refetch()}>Tentar novamente</Button></div></div></div>
   }
   const originalDiagram = snapshot.data.diagram
   const diagram = { ...originalDiagram, nodes: addVisualNodes(originalDiagram, nodes).filter(node => !removedVisualIds.has(node.id)) }
@@ -207,7 +209,7 @@ function Canvas({ flowId, source, canEdit, onDirtyChange, onSavingChange }: { fl
     {snapshot.isError && <p className="error-box" role="alert">Não foi possível atualizar o diagrama. Os dados e alterações locais foram mantidos.</p>}
     <details className="canvas-info"><summary>Projeção parcial · Layout compartilhado — saiba mais</summary><p>As relações indicam hierarquia, ordem de avaliação ou salto, não necessariamente execução. {diagram.type === 'ACTION' && 'Os passos internos de Actions não são exibidos.'}</p><p>O layout é compartilhado pelo fluxo, inclusive entre versões. Salvar não altera o conteúdo IBM.</p></details>
     {!canEdit && <p className="notice" role="status">Visualização somente leitura: sua conta não possui permissão de edição de layout.</p>}
-    <div className={`canvas-workspace${expanded ? ' canvas-workspace-expanded' : ''}`}>
+    <div className={`canvas-workspace${expanded ? ' canvas-workspace-expanded' : ''}`} data-theme={theme}>
       <div className="canvas-toolbar">
         <div className="canvas-heading"><span className="canvas-heading-icon" aria-hidden="true">▦</span><div><h2>Diagrama</h2><p>{source ? 'Versão selecionada' : 'Rascunho'} <span className="canvas-heading-separator">·</span> {diagram.nodes.length} {diagram.nodes.length === 1 ? 'nó' : 'nós'}</p></div></div>
         {diagram.nodes.length > 0 && <div className="node-search">
@@ -222,6 +224,7 @@ function Canvas({ flowId, source, canEdit, onDirtyChange, onSavingChange }: { fl
           {dirty && <span className="canvas-dirty" role="status"><span aria-hidden="true" /> Layout não salvo</span>}
           {diagram.nodes.length > 0 && <Button variant="outline" disabled={!flowInstance} onClick={() => void flowInstance?.fitView({ padding: 0.2, maxZoom: 1.2 })}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>Ajustar diagrama</Button>}
           {diagram.nodes.length > 0 && <Button variant="outline" aria-pressed={expanded} onClick={() => setExpanded(current => !current)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d={expanded ? 'M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5' : 'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5'} /></svg>{expanded ? 'Reduzir canvas' : 'Ampliar canvas'}</Button>}
+          <Button variant="outline" aria-pressed={theme === 'dark'} onClick={toggle} title={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'}>{theme === 'light' ? <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg> : <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>}{theme === 'light' ? 'Escuro' : 'Claro'}</Button>
           <Button disabled={!canEdit || !dirty || save.isPending || conflict || contentDirty || contentSaving} onClick={() => save.mutate()}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M5 4h12l3 3v13H4V4h1Zm3 0v5h8V4M8 20v-7h8v7" /></svg>{save.isPending ? 'Salvando...' : 'Salvar layout'}</Button>
         </div>
       </div>
@@ -230,8 +233,8 @@ function Canvas({ flowId, source, canEdit, onDirtyChange, onSavingChange }: { fl
         <div className="canvas-stage">
         <CanvasMenu canCreate={canEdit && source === null && !conflict && !save.isPending && !contentDirty && !contentSaving && !!initialized} onCreate={createVisualNode} />
         <div ref={canvasRef} className="flow-canvas" aria-label="Canvas do diagrama">
-          {initialized && snapshot.data === initialized && <ReactFlow key={`${flowId}-${source ?? 'draft'}-${snapshot.dataUpdatedAt}`} nodes={nodes} edges={edges} nodeTypes={nodeTypes} colorMode="dark" onInit={setFlowInstance} onNodesChange={changes} onNodeClick={(event, node) => { const element = event.currentTarget; void chooseNode(node.id).then(accepted => { if (accepted && element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }) }) }} nodesDraggable={canEdit && !save.isPending && !conflict && !contentDirty && !contentSaving} nodesConnectable={false} elementsSelectable deleteKeyCode={null} defaultViewport={initialized.diagram.viewport} onMoveEnd={(_, next) => { if (canEdit && !save.isPending && !conflict && !contentDirty && !contentSaving && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) { setViewport(next); setDirty(true) } }} ariaLabelConfig={{ 'controls.zoomIn.ariaLabel': 'Aumentar zoom', 'controls.zoomOut.ariaLabel': 'Diminuir zoom' }} minZoom={0.01} maxZoom={100}>
-            <Background color="#35353e" gap={24} size={1} /><Controls showInteractive={false} showFitView={false} aria-label="Controles de zoom" /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'ibmDialog' ? '#34d399' : node.type === 'ibmAction' ? '#94a3b8' : '#818cf8'} maskColor="rgba(9, 9, 11, 0.65)" />
+          {initialized && snapshot.data === initialized && <ReactFlow key={`${flowId}-${source ?? 'draft'}-${snapshot.dataUpdatedAt}`} nodes={nodes} edges={edges} nodeTypes={nodeTypes} colorMode={theme} onInit={setFlowInstance} onNodesChange={changes} onNodeClick={(event, node) => { const element = event.currentTarget; void chooseNode(node.id).then(accepted => { if (accepted && element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }) }) }} nodesDraggable={canEdit && !save.isPending && !conflict && !contentDirty && !contentSaving} nodesConnectable={false} elementsSelectable deleteKeyCode={null} defaultViewport={initialized.diagram.viewport} onMoveEnd={(_, next) => { if (canEdit && !save.isPending && !conflict && !contentDirty && !contentSaving && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) { setViewport(next); setDirty(true) } }} ariaLabelConfig={{ 'controls.zoomIn.ariaLabel': 'Aumentar zoom', 'controls.zoomOut.ariaLabel': 'Diminuir zoom' }} minZoom={0.01} maxZoom={100}>
+            <Background color={theme === 'dark' ? '#35353e' : '#c7ccd6'} gap={24} size={1} /><Controls showInteractive={false} showFitView={false} aria-label="Controles de zoom" /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'ibmDialog' ? '#34d399' : node.type === 'ibmAction' ? '#64748b' : '#6366f1'} maskColor={theme === 'dark' ? 'rgba(9, 9, 11, 0.65)' : 'rgba(22, 40, 77, 0.08)'} />
           </ReactFlow>}
         </div>
         {selectedNode && <aside ref={inspectorRef} className="canvas-inspector" aria-label="Detalhes do diagrama" onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); void closeInspector() } }}>
