@@ -246,7 +246,8 @@ describe('canvas local com API fixture', () => {
     await user.type(screen.getByLabelText('Nome da variável de contexto'), 'nova')
     await user.type(screen.getByLabelText('Valor da variável de contexto'), 'local')
     await user.click(within(screen.getByRole('complementary', { name: 'Variáveis de contexto' })).getByRole('button', { name: 'Adicionar' }))
-    await user.click(screen.getByRole('button', { name: 'Exportar JSON' }))
+    await user.hover(screen.getByRole('button', { name: 'Exportar' }))
+    await fireEvent.click(await screen.findByRole('menuitem', { name: 'JSON' }))
     expect(download).toHaveBeenCalledOnce()
     const blob = createObjectURL.mock.calls[0][0] as Blob
     const text = await new Promise<string>((resolve, reject) => {

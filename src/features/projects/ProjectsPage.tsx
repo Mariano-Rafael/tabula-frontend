@@ -89,7 +89,7 @@ export function ProjectsPage() {
     mutationFn: async (values: FormValues) => request<Project>(`/portfolios/${id}/projects`, { method: 'POST', body: JSON.stringify({ name: values.name, ...(values.description ? { description: values.description } : {}) }) }),
     onSuccess: async () => { reset(); setShowForm(false); setPage(0); await queryClient.invalidateQueries({ queryKey: ['projects', portfolioId] }) },
   })
-  return <AppShell workspaceClassName="portfolios-workspace" footer={<CatalogFooter />}>
+  return <AppShell workspaceClassName="portfolios-workspace accent-project" footer={<CatalogFooter />}>
     <Link className="back-link" to="/portfolios">← Portfólios</Link>
     {portfolio.isPending ? <p role="status">Carregando portfólio...</p> : portfolio.isError ? <div className="panel"><p role="alert">{errorMessage(portfolio.error)}</p><Button variant="outline" onClick={() => void portfolio.refetch()}>Tentar novamente</Button></div> : <>
       <div className="section-heading portfolios-heading"><div><p className="eyebrow">PROJETOS DO PORTFÓLIO</p><h1>{portfolio.data.name}<span>.</span></h1><p className="muted">Organize seus fluxos de bots em projetos.</p></div>

@@ -85,7 +85,7 @@ export function FlowsPage() {
   const flows = useQuery({ queryKey: ['flows', projectId], queryFn: ({ signal }) => listLocalFlows(projectId, signal) })
   const visible = flows.data?.slice(page * 20, page * 20 + 20) ?? []
   const filteredPage = flows.data ? { content: visible, page, size: 20, totalElements: flows.data.length, totalPages: Math.ceil(flows.data.length / 20) } : null
-  return <AppShell workspaceClassName="portfolios-workspace" footer={<CatalogFooter />}>
+  return <AppShell workspaceClassName="portfolios-workspace accent-flow" footer={<CatalogFooter />}>
     {project.data && <Link className="back-link" to={`/portfolios/${encodeURIComponent(project.data.portfolioId)}`}>← Projetos</Link>}
     {project.isPending ? <p role="status">Carregando projeto...</p> : project.isError ? <div className="panel"><p role="alert">{errorMessage(project.error)}</p><Button variant="outline" onClick={() => void project.refetch()}>Tentar novamente</Button></div> : <>
       <div className="section-heading portfolios-heading"><div><p className="eyebrow">FLUXOS DO PROJETO</p><h1>{project.data.name}<span>.</span></h1><p className="muted">Visualize e organize os fluxos deste projeto.</p></div><div className="source-picker">{permission.data && !project.data.archived && <Button onClick={() => { setCreated(false); setShowPrototypeForm(true) }}>+ Novo fluxo</Button>}</div></div>

@@ -107,7 +107,7 @@ export function PortfoliosPage() {
       await queryClient.invalidateQueries({ queryKey: ['portfolios'] })
     },
   })
-  return <AppShell workspaceClassName="portfolios-workspace" footer={<CatalogFooter />}>
+  return <AppShell workspaceClassName="portfolios-workspace accent-portfolio" footer={<CatalogFooter />}>
     <div className="section-heading portfolios-heading"><div><p className="eyebrow">ORGANIZE SEUS PORTFÓLIOS</p><h1>Portfólios<span>.</span></h1><p className="muted">Agrupe seus projetos e fluxos de bots em um só lugar.</p></div><Button onClick={() => { create.reset(); setShowForm(true) }}>+ Novo Portfólio</Button></div>
     {showForm && <CreationDrawer title="Novo portfólio" pending={create.isPending} onClose={() => setShowForm(false)}><form className="form-stack" onSubmit={handleSubmit(values => create.mutate(values))} noValidate>
       <div className="portfolio-drawer-field"><label>Nome<input maxLength={120} {...register('name')} aria-invalid={!!errors.name} aria-describedby={errors.name ? 'create-portfolio-name-error' : undefined} /></label>{errors.name && <span id="create-portfolio-name-error" className="field-error">{errors.name.message}</span>}</div>
