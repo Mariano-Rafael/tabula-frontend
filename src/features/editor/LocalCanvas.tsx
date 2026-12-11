@@ -19,6 +19,10 @@ import { useOutsideInspector } from './useOutsideInspector'
 import { useDeleteNode } from './useDeleteNode'
 import { useCanvasTheme } from './useCanvasTheme'
 import { SentimentScore } from './SentimentScore'
+import { LocalChat } from './LocalChat'
+import { RuntimeChat } from './RuntimeChat'
+import { nodeWaitsForInput } from './localRuntime'
+import type { RuntimeCanvas } from './runtimeClient'
 
 const outputSchema = z.object({ id: z.string().min(1), name: z.string() }).passthrough()
 const variableSchema = z.object({ id: z.string().min(1), name: z.string(), value: z.string(), scope: z.enum(['node', 'context']) }).passthrough()
@@ -30,11 +34,19 @@ type LocalData = z.infer<typeof dataSchema>
 type LocalNode = Node<LocalData>
 type LocalEdge = Edge
 const defaultOutputId = '__tabula_default_output__'
-const conditionColors = { intent: '#4d7cff', entity: '#00c896', validation: '#a855f7' }
-const conditionSymbols = { intent: '#', entity: '@', validation: '$' }
-export const NodeActions = createContext<{ editing: boolean; remove: (id: string) => void; renameOutput: (id: string, outputId: string, name: string) => void; addOutput: (id: string) => void } | null>(null)
-function conditionType(data: LocalData) {
-  return data.conditionType === 'entity' || data.conditionType === 'validation' ? data.conditionType : 'intent'
+const conditionColors = { intent: '#4d7cff', entity: '#00c896', validation: '#a855f7', boolean: '#ffb020' }
+const conditionSymbols = { intent: '#', entity: '@', validation: '$', boolean: '' }
+export const NodeActions = createContext<{ editing: boolean; remove: (id: string) => void; renameOutput: (id: string, outputId: string, name: string) => void; addOutput: (id: string) => void; setWait: (id: string, wait: boolean) => void } | null>(null)
+function conditionType(data: LocalData): 'intent' | 'entity' | 'validation' | 'boolean' {
+  return data.conditionType === 'entity' || data.conditionType === 'validation' || data.conditionType === 'boolean' ? data.conditionType : 'intent'
+}
+function entryConditionText(data: LocalData) {
+  const value = textValue(data.conditionValue).trim()
+  if (value) return conditionType(data) === 'boolean' ? value : `${conditionSymbols[conditionType(data)]} ${value}`
+  const original = data.original && typeof data.original === 'object' && !Array.isArray(data.original) ? data.original as Record<string, unknown> : null
+  const raw = textValue(data.conditions ?? data.condition ?? original?.conditions).trim()
+  if (raw && raw !== 'true') return raw
+  return data.isOpen === true ? 'Qualquer mensagem' : 'Sem condição específica'
 }
 function nodeColor(data: LocalData) { return data.isOpen === true ? '#ff495c' : conditionColors[conditionType(data)] }
 function textValue(value: unknown) { return typeof value === 'string' ? value : '' }
@@ -46,11 +58,19 @@ export function LocalNodeView({ id, data, type }: NodeProps<LocalNode>) {
   const actions = useContext(NodeActions)
   useEffect(() => { update(id) }, [id, data.outputs, update])
   if (!actions) throw new Error('NodeActions ausente no canvas.')
-  const label = type === 'ibmDialog' ? 'Dialog' : type === 'group' ? 'Grupo' : type === 'text' || type === 'generative' || type === 'options' ? visualLabels[type === 'generative' ? 'text' : type] : 'Nó desconhecido'
+  const label = type === 'ibmDialog' ? 'Dialog' : type === 'group' ? 'Grupo' : type === 'question' ? 'Pergunta' : type === 'text' || type === 'generative' || type === 'options' ? visualLabels[type === 'generative' ? 'text' : type] : 'Nó desconhecido'
   const generative = data.generative ?? type === 'generative'
   const response = data.text ?? (type === 'ibmDialog' ? dialogValues(data.original).texts.map(item => item.text).join('\n') : '')
-  return <div className={`diagram-node local-node diagram-node-${generative ? 'generative' : type === 'options' ? 'options' : 'text'}`} style={{ '--node-accent': nodeColor(data) } as CSSProperties}>
-    <div className="local-node-header"><div className="local-node-badges">{data.isOpen === true && <span>~</span>}<span>{conditionSymbols[conditionType(data)]}</span>{generative && <b className="local-node-generative" title="Resposta Generativa">✦</b>}{type === 'options' && <b title="Opções">⊞</b>}</div><strong className="diagram-node-title">{data.label || label}</strong>{actions.editing && <button className="local-node-delete nodrag" type="button" aria-label={`Excluir ${data.label || label}`} onClick={event => { event.stopPropagation(); actions.remove(id) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M9 6V4h6v2m-9 0 1 14h10l1-14M10 10v6m4-6v6" /></svg></button>}</div>
+  const entryCondition = entryConditionText(data)
+  const waits = nodeWaitsForInput({ type, data })
+  const canSetWait = type === 'text' || type === 'generative' || type === 'question'
+  const knownWaitValue = data.waitForUserInput === undefined || typeof data.waitForUserInput === 'boolean'
+  return <div className={`diagram-node local-node diagram-node-${generative ? 'generative' : type === 'options' ? 'options' : 'text'}${waits ? ' diagram-node-question' : ''}`} style={{ '--node-accent': nodeColor(data) } as CSSProperties}>
+    <div className="local-node-header"><div className="local-node-badges">
+      {(canSetWait || type === 'options') && <button type="button" className="local-node-wait-toggle nodrag nopan" aria-label={`Aguardar resposta em ${data.label || label}`} aria-pressed={waits} disabled={!actions.editing || !canSetWait || !knownWaitValue} title={type === 'options' ? 'Nós de opções aguardam a escolha do usuário.' : !knownWaitValue ? 'Comportamento não reconhecido; valor preservado.' : waits ? 'Aguardando resposta do usuário' : 'Ativar espera por resposta'} onClick={event => { event.stopPropagation(); actions.setWait(id, !waits) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg></button>}
+      {(type === 'text' || type === 'question') && !generative && <span className="local-node-text-icon" role="img" aria-label="Texto padrão" title="Texto padrão"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" /><path d="M8 9h8M8 13h5" /></svg></span>}{data.isOpen === true && <span title="Nó aberto: aceita entrada sem corresponder à condição">Aberto</span>}{generative && <b className="local-node-generative" title="Resposta Generativa">✦</b>}{type === 'options' && <b title="Opções">⊞</b>}</div><strong className="diagram-node-title">{data.label || label}</strong>
+      {actions.editing && <button className="local-node-delete nodrag" type="button" aria-label={`Excluir ${data.label || label}`} onClick={event => { event.stopPropagation(); actions.remove(id) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M9 6V4h6v2m-9 0 1 14h10l1-14M10 10v6m4-6v6" /></svg></button>}</div>
+    <div className="local-node-condition" aria-label={`Condição de entrada: ${entryCondition}`}><strong>{entryCondition}</strong></div>
     <div className="local-node-ports">
       <div className="local-node-input"><Handle type="target" position={Position.Left} style={{ background: colorValue(data.inputColor, nodeColor(data)) }} /><span>{textValue(data.inputLabel) || 'Entrada'}</span></div>
       {type !== 'options' && <div className="local-node-outputs">{(data.outputs?.length ? data.outputs : [{ id: defaultOutputId, name: 'Continuar' }]).map(output => <div className="local-output" key={output.id}><span>{output.name || 'Saída sem nome'}</span><Handle type="source" position={Position.Right} id={output.id} style={{ background: colorValue(data.outputColor, nodeColor(data)) }} /></div>)}</div>}
@@ -64,7 +84,7 @@ function ModuleView({ id, data }: NodeProps<LocalNode>) {
   if (!actions) throw new Error('NodeActions ausente no canvas.')
   return <div className="local-module"><strong>{data.label || 'Módulo'}</strong>{actions.editing && <button className="local-module-delete nodrag" type="button" aria-label={`Excluir ${data.label || 'Módulo'}`} onClick={event => { event.stopPropagation(); actions.remove(id) }}>×</button>}</div>
 }
-const localTypes = { text: LocalNodeView, generative: LocalNodeView, options: LocalNodeView, ibmDialog: LocalNodeView, group: ModuleView }
+const localTypes = { text: LocalNodeView, generative: LocalNodeView, question: LocalNodeView, options: LocalNodeView, ibmDialog: LocalNodeView, group: ModuleView }
 
 function revision(etag: string | null): number {
   if (!etag || !/^"[1-9]\d*"$/.test(etag)) throw new Error('A API retornou uma revisão de canvas inválida.')
@@ -73,8 +93,8 @@ function revision(etag: string | null): number {
   return value
 }
 
-export function LocalCanvas({ flowId, source, canEdit, onDirtyChange, onSavingChange, managed = false, projectName, flowName }: {
-  flowId: string; source: string | null; canEdit: boolean; onDirtyChange: (dirty: boolean) => void; onSavingChange: (saving: boolean) => void; managed?: boolean; projectName?: string; flowName?: string
+export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange, onSavingChange, managed = false, projectName, flowName }: {
+  flowId: string; projectId?: string; source: string | null; canEdit: boolean; onDirtyChange: (dirty: boolean) => void; onSavingChange: (saving: boolean) => void; managed?: boolean; projectName?: string; flowName?: string
 }) {
   const client = useQueryClient()
   const confirm = useConfirm()
@@ -104,6 +124,7 @@ export function LocalCanvas({ flowId, source, canEdit, onDirtyChange, onSavingCh
   const [lines, setLines] = useState<{ horizontal?: number; vertical?: number }>({})
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [chatBusy, setChatBusy] = useState(false)
   const [conflict, setConflict] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
@@ -119,7 +140,7 @@ export function LocalCanvas({ flowId, source, canEdit, onDirtyChange, onSavingCh
   const clipboard = useRef<ReturnType<typeof copySelection<LocalNode, LocalEdge>> | null>(null)
   const pasteCount = useRef(0)
   const inspectorRef = useOutsideInspector(selected !== null || selectedEdge !== null, false, () => { setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) })
-  const editing = canEdit && (managed || !source) && !busy && !conflict
+  const editing = canEdit && (managed || !source) && !busy && !conflict && !chatBusy
   const current = useRef({ editing, selected, selectedIds, selectedEdge, selectedEdgeIds, nodes, flowId, source })
   current.current = { editing, selected, selectedIds, selectedEdge, selectedEdgeIds, nodes, flowId, source }
   useDeleteNode(editing && (selectedIds.size > 0 || selected !== null || selectedEdge !== null || selectedEdgeIds.size > 0), () => { void removeSelected() }, true)
@@ -135,7 +156,7 @@ export function LocalCanvas({ flowId, source, canEdit, onDirtyChange, onSavingCh
     }
   }, [query.data])
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
-  useEffect(() => onSavingChange(busy), [busy, onSavingChange])
+  useEffect(() => onSavingChange(busy || chatBusy), [busy, chatBusy, onSavingChange])
   useEffect(() => {
     if (!expanded) return
     const previousOverflow = document.body.style.overflow
@@ -203,8 +224,9 @@ export function LocalCanvas({ flowId, source, canEdit, onDirtyChange, onSavingCh
       setNodes(previous => previous.map(node => node.id === connection.source && !node.data.outputs?.length
         ? { ...node, data: { ...node.data, outputs: [{ id: defaultOutputId, name: 'Continuar' }] } } : node))
     }
-    const target = nodes.find(node => node.id === connection.target)
-    setEdges(previous => addEdge({ ...connection, id: crypto.randomUUID(), data: { color: target ? nodeColor(target.data) : '#a78bfa' } }, previous))
+    const source = nodes.find(node => node.id === connection.source)
+    const color = source ? colorValue(source.data.outputColor, nodeColor(source.data)) : '#a78bfa'
+    setEdges(previous => addEdge({ ...connection, id: crypto.randomUUID(), data: { color } }, previous))
     setDirty(true)
   }
   function updateData(patch: Partial<LocalData>) {
@@ -358,6 +380,14 @@ export function LocalCanvas({ flowId, source, canEdit, onDirtyChange, onSavingCh
     }))
     setDirty(true)
   }
+  const nodeById = new Map(nodes.map(node => [node.id, node]))
+  const savedRevision = initialized.current?.revision
+  const runtimeReady = !!(managed && projectId && source && initialized.current && typeof savedRevision === 'number' && Number.isSafeInteger(savedRevision) && savedRevision > 0 && !dirty && !busy && !chatBusy && !conflict && !query.isPending && !query.isError)
+  const renderedEdges = edges.map(edge => {
+    const source = nodeById.get(edge.source)
+    const color = source ? colorValue(source.data.outputColor, nodeColor(source.data)) : edge.data?.color ?? '#a78bfa'
+    return { ...edge, data: { ...edge.data, color }, selected: selectedEdgeIds.has(edge.id) || edge.id === selectedEdge, ...(!edge.type || edge.type === 'default' ? { type: 'canvas' } : {}) }
+  })
   return <>
     {!canEdit && <p className="notice" role="status">Edição indisponível: o fluxo ou projeto pode estar arquivado, ou sua conta não possui permissão de edição.</p>}
     {canEdit && source && !managed && <p className="notice" role="status">Esta versão legada é somente leitura. A edição ocorre no rascunho do fluxo.</p>}
@@ -367,6 +397,12 @@ export function LocalCanvas({ flowId, source, canEdit, onDirtyChange, onSavingCh
         {conflict && <Button variant="outline" disabled={busy} onClick={() => void reload()}>Descartar alterações e recarregar</Button>}
         <NodeActions.Provider value={{
           editing,
+          setWait: (id, wait) => {
+            const node = nodes.find(item => item.id === id)
+            if (!editing || !node || (node.type !== 'text' && node.type !== 'generative' && node.type !== 'question') || (node.data.waitForUserInput !== undefined && typeof node.data.waitForUserInput !== 'boolean')) return
+            setNodes(previous => previous.map(item => item.id === id ? { ...item, data: { ...item.data, waitForUserInput: wait } } : item))
+            setDirty(true)
+          },
           remove: id => { setSelected(id); setSelectedIds(new Set([id])); setSelectedEdge(null); setSelectedEdgeIds(new Set()); void removeNode(id) },
           renameOutput: (id, outputId, name) => {
             if (!editing) return
@@ -398,15 +434,21 @@ export function LocalCanvas({ flowId, source, canEdit, onDirtyChange, onSavingCh
           const outputNames = type === 'options' ? ['Opção 1', 'Opção 2', 'Opção 3'] : ['Continuar']
           setNodes(previous => [...previous, { id: crypto.randomUUID(), type, position: { x: 100 + (index % 5) * 260, y: 100 + Math.floor(index / 5) * 180 }, data: { label, text: '', outputs: outputNames.map(name => ({ id: crypto.randomUUID(), name })), variables: [] } }]); setResourcePanel(null); setDirty(true)
         }} />
-          <div ref={canvasRef} className="flow-canvas" aria-label="Canvas do diagrama" tabIndex={0} onPointerDown={event => { if (event.target instanceof Element && event.target.classList.contains('react-flow__pane')) canvasRef.current?.focus({ preventScroll: true }) }} onMouseMove={event => { mousePosition.current = { x: event.clientX, y: event.clientY } }}><ReactFlow colorMode={theme} onInit={setFlowInstance} nodes={nodes.map(node => ({ ...node, selected: selectedIds.has(node.id) || node.id === selected }))} edges={edges.map(edge => ({ ...edge, selected: selectedEdgeIds.has(edge.id) || edge.id === selectedEdge, ...(!edge.type || edge.type === 'default' ? { type: 'canvas' } : {}) }))} nodeTypes={localTypes} edgeTypes={canvasEdgeTypes} onNodesChange={changeNodes} onEdgesChange={changeEdges} onConnect={connect} onNodeClick={(event, node) => { setResourcePanel(null); if (!event.shiftKey && !event.ctrlKey && !event.metaKey) { setSelected(node.id); setSelectedIds(new Set([node.id])); setSelectedEdge(null); setSelectedEdgeIds(new Set()) } else { setSelected(null); setSelectedEdge(null) } if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true }) }} onEdgeClick={(_, edge) => { setResourcePanel(null); setSelected(null); setSelectedIds(new Set()); setSelectedEdge(edge.id); setSelectedEdgeIds(new Set([edge.id])) }} onPaneClick={() => { setResourcePanel(null); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); canvasRef.current?.focus({ preventScroll: true }) }} selectionOnDrag panOnDrag={[1, 2]} nodesDraggable={editing} nodesConnectable={editing} elementsSelectable deleteKeyCode={null} defaultViewport={query.data.document.viewport} minZoom={0.01} maxZoom={100} onMoveEnd={(_, next) => { if (!exportingRef.current && editing && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) { setViewport(next); setDirty(true) } }}><Background color={theme === 'dark' ? '#29292e' : '#c7ccd6'} gap={16} size={1} /><Controls /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'group' ? '#a78bfa' : nodeColor(node.data)} maskColor={theme === 'dark' ? 'rgba(9, 9, 11, 0.65)' : 'rgba(22, 40, 77, 0.08)'} /><AlignmentLines horizontal={lines.horizontal} vertical={lines.vertical} /></ReactFlow></div>
+          <div ref={canvasRef} className="flow-canvas" aria-label="Canvas do diagrama" tabIndex={0} onPointerDown={event => { if (event.target instanceof Element && event.target.classList.contains('react-flow__pane')) canvasRef.current?.focus({ preventScroll: true }) }} onMouseMove={event => { mousePosition.current = { x: event.clientX, y: event.clientY } }}><ReactFlow colorMode={theme} onInit={setFlowInstance} nodes={nodes.map(node => ({ ...node, selected: selectedIds.has(node.id) || node.id === selected }))} edges={renderedEdges} nodeTypes={localTypes} edgeTypes={canvasEdgeTypes} onNodesChange={changeNodes} onEdgesChange={changeEdges} onConnect={connect} onNodeClick={(event, node) => { setResourcePanel(null); if (!event.shiftKey && !event.ctrlKey && !event.metaKey) { setSelected(node.id); setSelectedIds(new Set([node.id])); setSelectedEdge(null); setSelectedEdgeIds(new Set()) } else { setSelected(null); setSelectedEdge(null) } if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true }) }} onEdgeClick={(_, edge) => { setResourcePanel(null); setSelected(null); setSelectedIds(new Set()); setSelectedEdge(edge.id); setSelectedEdgeIds(new Set([edge.id])) }} onPaneClick={() => { setResourcePanel(null); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); canvasRef.current?.focus({ preventScroll: true }) }} selectionOnDrag panOnDrag={[1, 2]} nodesDraggable={editing} nodesConnectable={editing} elementsSelectable deleteKeyCode={null} defaultViewport={query.data.document.viewport} minZoom={0.01} maxZoom={100} onMoveEnd={(_, next) => { if (!exportingRef.current && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) setViewport(next) }}><Background color={theme === 'dark' ? '#29292e' : '#c7ccd6'} gap={16} size={1} /><Controls /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'group' ? '#a78bfa' : nodeColor(node.data)} maskColor={theme === 'dark' ? 'rgba(9, 9, 11, 0.65)' : 'rgba(22, 40, 77, 0.08)'} /><AlignmentLines horizontal={lines.horizontal} vertical={lines.vertical} /></ReactFlow>{managed
+            ? <RuntimeChat projectId={projectId ?? null} flowId={flowId} versionId={source} versionRevision={initialized.current?.revision ?? null} canvas={(initialized.current?.document ?? null) as RuntimeCanvas | null} ready={runtimeReady} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPendingChange={setChatBusy} />
+            : <LocalChat nodes={nodes} edges={edges} initialContext={contextVariables} flowId={flowId} versionId={source} versionRevision={null} canvasDirty={dirty} ready={!!query.data} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPersistencePending={setChatBusy} />}</div>
           {resourcePanel && <CanvasResources key={resourcePanel} panel={resourcePanel} variables={contextVariables ?? {}} modules={modules.map(module => ({ id: module.id, label: module.data.label || 'Módulo' }))} editing={editing} onClose={() => setResourcePanel(null)} onVariablesChange={next => { if (!editing) return; setContextVariables(next); setDirty(true) }} onSelectModule={id => { setResourcePanel(null); setSelected(id); setSelectedIds(new Set([id])) }} />}
           {(selectedNode || selectedEdge) && <aside ref={inspectorRef} className="canvas-inspector node-inspector" aria-label="Detalhes do nó" onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) } }}><div className="inspector-heading"><h3>{selectedEdge ? 'Conexão selecionada' : 'Editar nó'}</h3><button type="button" className="inspector-close" aria-label="Fechar detalhes do nó" onClick={() => { setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) }}>×</button></div>{selectedEdge ? <><Button disabled={!editing} variant="outline" onClick={async () => { const id = selectedEdge; if (!await confirm('Remover esta conexão?')) return; const state = current.current; if (!state.editing || state.selectedEdge !== id || state.flowId !== flowId || state.source !== source) return; setEdges(previous => previous.filter(edge => edge.id !== id)); setSelectedEdge(null); setSelectedEdgeIds(new Set()); setDirty(true) }}>Remover conexão</Button></> : selectedNode && <>
             {selectedNode.type !== 'group' && <><label>Condição de entrada<select disabled={!editing} value={conditionType(selectedNode.data)} onChange={event => {
               const value = event.target.value
-              if (value === 'intent' || value === 'entity' || value === 'validation') updateData({ conditionType: value })
-            }}><option value="intent"># Intenção</option><option value="entity">@ Entidade</option><option value="validation">$ Validação</option></select></label>
-            <label>{selectedNode.data.conditionType === 'entity' ? 'Nome da entidade' : selectedNode.data.conditionType === 'validation' ? 'Expressão' : 'Nome da intenção'}<input disabled={!editing} value={textValue(selectedNode.data.conditionValue)} onChange={event => updateData({ conditionValue: event.target.value })} /></label>
+              if (value === 'boolean') updateData({ conditionType: value, conditionValue: textValue(selectedNode.data.conditionValue) === 'false' ? 'false' : 'true' })
+              else if (value === 'intent' || value === 'entity' || value === 'validation') updateData({ conditionType: value })
+            }}><option value="intent"># Intenção</option><option value="entity">@ Entidade</option><option value="validation">$ Validação</option><option value="boolean">Booleano</option></select></label>
+            {conditionType(selectedNode.data) === 'boolean'
+              ? <label>Valor booleano<select disabled={!editing} value={textValue(selectedNode.data.conditionValue)} onChange={event => updateData({ conditionValue: event.target.value })}><option value="">Selecione</option><option value="true">true</option><option value="false">false</option></select></label>
+              : <label>{conditionType(selectedNode.data) === 'entity' ? 'Nome da entidade' : conditionType(selectedNode.data) === 'validation' ? 'Expressão' : 'Nome da intenção'}<input disabled={!editing} value={textValue(selectedNode.data.conditionValue)} onChange={event => updateData({ conditionValue: event.target.value })} /></label>}
             <label className="canvas-checkbox"><input type="checkbox" disabled={!editing} checked={selectedNode.data.isOpen === true} onChange={event => updateData({ isOpen: event.target.checked })} /> Nó aberto</label>
+            <label className="canvas-checkbox"><input type="checkbox" disabled={!editing} checked={selectedNode.data.isStart === true} onChange={event => updateData({ isStart: event.target.checked })} /> Nó de início</label>
             </>}
             <label>Título<input disabled={!editing} value={selectedNode.data.label ?? ''} onChange={event => updateData({ label: event.target.value, ...(selectedNode.type === 'ibmDialog' ? { title: event.target.value } : {}) })} /></label>
             {selectedNode.type !== 'group' && modules.length > 0 && (!selectedNode.parentId || modules.some(module => module.id === selectedNode.parentId)) && <label>Módulo<select disabled={!editing} value={selectedNode.parentId ?? ''} onChange={event => changeModule(selectedNode.id, event.target.value)}><option value="">Nenhum</option>{modules.map(module => <option key={module.id} value={module.id}>{module.data.label || 'Módulo'}</option>)}</select></label>}
@@ -424,5 +466,6 @@ export function LocalCanvas({ flowId, source, canEdit, onDirtyChange, onSavingCh
         </div></NodeActions.Provider>
       </>}
     </div>
+
   </>
 }

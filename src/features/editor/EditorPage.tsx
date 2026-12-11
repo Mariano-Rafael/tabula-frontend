@@ -12,7 +12,7 @@ import { useConfirm } from '../../shared/ui/ConfirmDialog'
 import { Pagination } from '../../shared/ui/Pagination'
 import { useCanEditPortfolio } from '../portfolios/permissions'
 import { buildLayout, EditorLoadError, loadEditor, type Diagram, type DiagramNode, type EditorSnapshot, type Layout, type VisualNodeType } from './contracts'
-import { CanvasMenu, visualLabels } from './CanvasMenu'
+import { CanvasMenu, visualLabels, type NewNodeType } from './CanvasMenu'
 import { LocalCanvas } from './LocalCanvas'
 import { DialogNodeEditor, dialogValues } from './DialogNodeEditor'
 import { useOutsideInspector } from './useOutsideInspector'
@@ -180,7 +180,7 @@ function Canvas({ flowId, source, canEdit, onDirtyChange, onSavingChange }: { fl
     void flowInstance.fitView({ nodes: [{ id }], duration: 300, maxZoom: 1.2 })
     setSearch('')
   }
-  function createVisualNode(type: VisualNodeType) {
+  function createVisualNode(type: NewNodeType) {
     if (!canEdit || source !== null || conflict || save.isPending || contentDirty || contentSaving || !initialized) return
     const rect = canvasRef.current?.getBoundingClientRect()
     const center = rect && flowInstance ? flowInstance.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }) : { x: 0, y: 0 }
@@ -233,7 +233,7 @@ function Canvas({ flowId, source, canEdit, onDirtyChange, onSavingChange }: { fl
         <div className="canvas-stage">
         <CanvasMenu canCreate={canEdit && source === null && !conflict && !save.isPending && !contentDirty && !contentSaving && !!initialized} onCreate={createVisualNode} />
         <div ref={canvasRef} className="flow-canvas" aria-label="Canvas do diagrama">
-          {initialized && snapshot.data === initialized && <ReactFlow key={`${flowId}-${source ?? 'draft'}-${snapshot.dataUpdatedAt}`} nodes={nodes} edges={edges} nodeTypes={nodeTypes} colorMode={theme} onInit={setFlowInstance} onNodesChange={changes} onNodeClick={(event, node) => { const element = event.currentTarget; void chooseNode(node.id).then(accepted => { if (accepted && element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }) }) }} nodesDraggable={canEdit && !save.isPending && !conflict && !contentDirty && !contentSaving} nodesConnectable={false} elementsSelectable deleteKeyCode={null} defaultViewport={initialized.diagram.viewport} onMoveEnd={(_, next) => { if (canEdit && !save.isPending && !conflict && !contentDirty && !contentSaving && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) { setViewport(next); setDirty(true) } }} ariaLabelConfig={{ 'controls.zoomIn.ariaLabel': 'Aumentar zoom', 'controls.zoomOut.ariaLabel': 'Diminuir zoom' }} minZoom={0.01} maxZoom={100}>
+          {initialized && snapshot.data === initialized && <ReactFlow key={`${flowId}-${source ?? 'draft'}-${snapshot.dataUpdatedAt}`} nodes={nodes} edges={edges} nodeTypes={nodeTypes} colorMode={theme} onInit={setFlowInstance} onNodesChange={changes} onNodeClick={(event, node) => { const element = event.currentTarget; void chooseNode(node.id).then(accepted => { if (accepted && element instanceof HTMLElement && element.isConnected) element.focus({ preventScroll: true }) }) }} nodesDraggable={canEdit && !save.isPending && !conflict && !contentDirty && !contentSaving} nodesConnectable={false} elementsSelectable deleteKeyCode={null} defaultViewport={initialized.diagram.viewport} onMoveEnd={(_, next) => { if (canEdit && !save.isPending && !conflict && !contentDirty && !contentSaving && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) setViewport(next) }} ariaLabelConfig={{ 'controls.zoomIn.ariaLabel': 'Aumentar zoom', 'controls.zoomOut.ariaLabel': 'Diminuir zoom' }} minZoom={0.01} maxZoom={100}>
             <Background color={theme === 'dark' ? '#35353e' : '#c7ccd6'} gap={24} size={1} /><Controls showInteractive={false} showFitView={false} aria-label="Controles de zoom" /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'ibmDialog' ? '#34d399' : node.type === 'ibmAction' ? '#64748b' : '#6c5ce7'} maskColor={theme === 'dark' ? 'rgba(9, 9, 11, 0.65)' : 'rgba(22, 40, 77, 0.08)'} />
           </ReactFlow>}
         </div>
@@ -327,7 +327,7 @@ export function EditorPage() {
             setSearchParams(previous => { const params = new URLSearchParams(previous); params.delete('version'); return params }, { replace: true })
             setPage(next)
           })() }} />}
-          {(source || versions.data?.content[0]?.id) && <LocalCanvas key={`${flowId}-${source ?? versions.data?.content[0]?.id}`} flowId={flowId} source={source ?? versions.data!.content[0].id} managed projectName={project.data?.name} flowName={flow.data?.name} canEdit={!!permission.data && !flow.data.archived && project.data?.archived === false} onDirtyChange={setDirty} onSavingChange={setSaving} />}
+          {(source || versions.data?.content[0]?.id) && <LocalCanvas key={`${flowId}-${source ?? versions.data?.content[0]?.id}`} flowId={flowId} projectId={project.data?.id} source={source ?? versions.data!.content[0].id} managed projectName={project.data?.name} flowName={flow.data?.name} canEdit={!!permission.data && !flow.data.archived && project.data?.archived === false} onDirtyChange={setDirty} onSavingChange={setSaving} />}
         </> : <>
         <div className="source-picker editor-source-picker"><span>Fonte do diagrama:</span><Button variant={source === null ? 'default' : 'outline'} disabled={saving || startDraft.isPending} onClick={() => changeSource(null)}>Rascunho</Button>
           {versions.isPending ? <span role="status">Carregando versões...</span> : versions.isError ? <span role="alert">Não foi possível carregar versões. <button className="text-link" onClick={() => void versions.refetch()}>Tentar novamente</button></span> : versions.data.content.map(version => <Button key={version.id} variant={source === version.id ? 'default' : 'outline'} disabled={saving || startDraft.isPending || version.state !== 'READY'} onClick={() => changeSource(version.id)}>Versão {version.number}{version.state !== 'READY' ? ` (${version.state})` : ''}</Button>)}
@@ -337,7 +337,7 @@ export function EditorPage() {
           {draft.isPending ? <p role="status">Verificando rascunho...</p> : draft.isError ? <p className="error-box" role="alert">Não foi possível verificar o rascunho. {errorMessage(draft.error)} <button className="text-link" onClick={() => void draft.refetch()}>Tentar novamente</button></p> : draft.data === 'missing' && <div className="editor-info"><p>Este fluxo ainda não possui rascunho. Crie-o a partir da versão selecionada para editar o canvas.</p><Button disabled={dirty || saving || startDraft.isPending} onClick={async () => { if (await confirm('Criar o rascunho local a partir desta versão?')) startDraft.mutate(source) }}>{startDraft.isPending ? 'Criando...' : 'Criar rascunho desta versão'}</Button></div>}
           {startDraft.isError && <p className="error-box" role="alert">{errorMessage(startDraft.error)} {startDraft.error instanceof ApiError && startDraft.error.status === 409 && 'O rascunho pode já existir; selecione Rascunho para verificá-lo.'}</p>}
         </>}
-        {flow.data.type === 'LOCAL' ? <LocalCanvas key={`${flowId}-${source ?? 'draft'}`} flowId={flowId} source={source} projectName={project.data?.name} flowName={flow.data?.name} canEdit={!!permission.data && !flow.data.archived && project.data?.archived === false} onDirtyChange={setDirty} onSavingChange={setSaving} /> : <Canvas key={`${flowId}-${source ?? 'draft'}`} flowId={flowId} source={source} canEdit={!!permission.data && !flow.data.archived && project.data?.archived === false} onDirtyChange={setDirty} onSavingChange={setSaving} />}
+        {flow.data.type === 'LOCAL' ? <LocalCanvas key={`${flowId}-${source ?? 'draft'}`} flowId={flowId} projectId={project.data?.id} source={source} projectName={project.data?.name} flowName={flow.data?.name} canEdit={!!permission.data && !flow.data.archived && project.data?.archived === false} onDirtyChange={setDirty} onSavingChange={setSaving} /> : <Canvas key={`${flowId}-${source ?? 'draft'}`} flowId={flowId} source={source} canEdit={!!permission.data && !flow.data.archived && project.data?.archived === false} onDirtyChange={setDirty} onSavingChange={setSaving} />}
         </>}
       </>}
     </>}

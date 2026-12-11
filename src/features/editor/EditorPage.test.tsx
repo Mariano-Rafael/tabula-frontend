@@ -16,9 +16,9 @@ vi.mock('@xyflow/react', async importOriginal => {
   const actual = await importOriginal<typeof import('@xyflow/react')>()
   return {
     ...actual,
-    ReactFlow: ({ onNodesChange, nodesDraggable, onInit, onNodeClick, nodes, children }: { onNodesChange: (changes: unknown[]) => void; nodesDraggable: boolean; onInit?: (instance: { fitView: typeof fitView; screenToFlowPosition: typeof screenToFlowPosition }) => void; onNodeClick: (event: MouseEvent<HTMLButtonElement>, node: { id: string }) => void; nodes: { id: string; selected?: boolean }[]; children: ReactNode }) => {
+    ReactFlow: ({ onNodesChange, nodesDraggable, onInit, onNodeClick, onMoveEnd, nodes, children }: { onNodesChange: (changes: unknown[]) => void; nodesDraggable: boolean; onInit?: (instance: { fitView: typeof fitView; screenToFlowPosition: typeof screenToFlowPosition }) => void; onNodeClick: (event: MouseEvent<HTMLButtonElement>, node: { id: string }) => void; onMoveEnd?: (_event: unknown, viewport: { x: number; y: number; zoom: number }) => void; nodes: { id: string; selected?: boolean }[]; children: ReactNode }) => {
       useEffect(() => { onInit?.({ fitView, screenToFlowPosition }) }, [onInit])
-      return <div data-testid="canvas"><button disabled={!nodesDraggable} onClick={() => onNodesChange([{ id: 'node', type: 'position', position: { x: 25, y: 35 } }])}>Mover nó simulado</button>{nodes.map(node => <button className="react-flow__node" key={node.id} aria-pressed={!!node.selected} onMouseDown={event => event.preventDefault()} onClick={event => { onNodesChange(nodes.map(item => ({ id: item.id, type: 'select', selected: item.id === node.id }))); onNodeClick(event, node) }}>Selecionar {node.id} no canvas simulado</button>)}{children}</div>
+      return <div data-testid="canvas"><button disabled={!nodesDraggable} onClick={() => onNodesChange([{ id: 'node', type: 'position', position: { x: 25, y: 35 } }])}>Mover nó simulado</button><button onClick={() => onMoveEnd?.(null, { x: 40, y: 50, zoom: 1.4 })}>Mover e ampliar canvas simulado</button>{nodes.map(node => <button className="react-flow__node" key={node.id} aria-pressed={!!node.selected} onMouseDown={event => event.preventDefault()} onClick={event => { onNodesChange(nodes.map(item => ({ id: item.id, type: 'select', selected: item.id === node.id }))); onNodeClick(event, node) }}>Selecionar {node.id} no canvas simulado</button>)}{children}</div>
     },
     Background: () => null, Controls: () => null, MiniMap: () => <div data-testid="minimap" />,
   }
@@ -99,6 +99,16 @@ describe('canvas com React Flow simulado e API fixture', () => {
     expect(body.variables).toEqual({ contexto: 'mantido' })
     expect(fetchMock.mock.calls.some(call => call[0].endsWith('/draft'))).toBe(false)
     expect(screen.queryByRole('button', { name: 'Rascunho' })).not.toBeInTheDocument()
+  })
+
+  it('pan e zoom não habilitam salvar layout sem alteração de conteúdo', async () => {
+    vi.stubGlobal('fetch', fixture({ existing: true }))
+    const user = userEvent.setup()
+    render(<App />)
+    const save = await screen.findByRole('button', { name: 'Salvar layout' })
+    expect(save).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Mover e ampliar canvas simulado' }))
+    expect(save).toBeDisabled()
   })
 
   it('fecha ao clicar fora e protege alterações não salvas antes de executar outra ação', async () => {

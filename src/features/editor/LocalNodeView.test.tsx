@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { NodeProps } from '@xyflow/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { LocalNodeView, NodeActions } from './LocalCanvas'
 
 vi.mock('@xyflow/react', async importOriginal => {
@@ -8,9 +8,54 @@ vi.mock('@xyflow/react', async importOriginal => {
   return { ...actual, Handle: () => null, useUpdateNodeInternals: () => vi.fn() }
 })
 
-describe('nó de opções', () => {
+afterEach(cleanup)
+
+describe('nós locais', () => {
+  it('exibe a condição de entrada formatada no próprio nó', () => {
+    const actions = { editing: false, remove: vi.fn(), renameOutput: vi.fn(), addOutput: vi.fn(), setWait: vi.fn() }
+    const props = { id: 'node', type: 'text', data: { label: 'Saudação', conditionType: 'intent', conditionValue: 'saudacao' }, selected: false, dragging: false, selectable: true, deletable: true, draggable: true, isConnectable: true, zIndex: 0, positionAbsoluteX: 0, positionAbsoluteY: 0 } satisfies NodeProps
+    render(<NodeActions.Provider value={actions}><LocalNodeView {...props} /></NodeActions.Provider>)
+    expect(screen.getByText('# saudacao')).toBeInTheDocument()
+    expect(screen.queryByText('Condição de entrada')).not.toBeInTheDocument()
+  })
+
+  it('exibe condição booleana sem prefixo de variável', () => {
+    const actions = { editing: false, remove: vi.fn(), renameOutput: vi.fn(), addOutput: vi.fn(), setWait: vi.fn() }
+    const props = { id: 'node', type: 'text', data: { label: 'Booleano', conditionType: 'boolean', conditionValue: 'false' }, selected: false, dragging: false, selectable: true, deletable: true, draggable: true, isConnectable: true, zIndex: 0, positionAbsoluteX: 0, positionAbsoluteY: 0 } satisfies NodeProps
+    render(<NodeActions.Provider value={actions}><LocalNodeView {...props} /></NodeActions.Provider>)
+    expect(screen.getByText('false')).toBeInTheDocument()
+    expect(screen.queryByText('$ false')).not.toBeInTheDocument()
+  })
+
+  it('exibe condições já importadas no formato IBM', () => {
+    const actions = { editing: false, remove: vi.fn(), renameOutput: vi.fn(), addOutput: vi.fn(), setWait: vi.fn() }
+    const props = { id: 'node', type: 'ibmDialog', data: { label: 'Saudação', original: { conditions: '#saudacao' } }, selected: false, dragging: false, selectable: true, deletable: true, draggable: true, isConnectable: true, zIndex: 0, positionAbsoluteX: 0, positionAbsoluteY: 0 } satisfies NodeProps
+    render(<NodeActions.Provider value={actions}><LocalNodeView {...props} /></NodeActions.Provider>)
+    expect(screen.getByText('#saudacao')).toBeInTheDocument()
+  })
+
+  it('permite marcar um nó de texto para aguardar resposta', () => {
+    const actions = { editing: true, remove: vi.fn(), renameOutput: vi.fn(), addOutput: vi.fn(), setWait: vi.fn() }
+    const props = { id: 'node', type: 'text', data: { label: 'Saudação' }, selected: false, dragging: false, selectable: true, deletable: true, draggable: true, isConnectable: true, zIndex: 0, positionAbsoluteX: 0, positionAbsoluteY: 0 } satisfies NodeProps
+    render(<NodeActions.Provider value={actions}><LocalNodeView {...props} /></NodeActions.Provider>)
+    const toggle = screen.getByRole('button', { name: 'Aguardar resposta em Saudação' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(toggle)
+    expect(actions.setWait).toHaveBeenCalledWith('node', true)
+  })
+
+  it('reconhece perguntas existentes e impede alterar opções que sempre aguardam escolha', () => {
+    const actions = { editing: true, remove: vi.fn(), renameOutput: vi.fn(), addOutput: vi.fn(), setWait: vi.fn() }
+    const props = { id: 'old', type: 'question', data: { label: 'Nome' }, selected: false, dragging: false, selectable: true, deletable: true, draggable: true, isConnectable: true, zIndex: 0, positionAbsoluteX: 0, positionAbsoluteY: 0 } satisfies NodeProps
+    const view = render(<NodeActions.Provider value={actions}><LocalNodeView {...props} /></NodeActions.Provider>)
+    expect(screen.getByRole('button', { name: 'Aguardar resposta em Nome' })).toHaveAttribute('aria-pressed', 'true')
+    view.rerender(<NodeActions.Provider value={actions}><LocalNodeView {...props} type="options" /></NodeActions.Provider>)
+    expect(screen.getByRole('button', { name: 'Aguardar resposta em Nome' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Aguardar resposta em Nome' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
   it('permite editar e adicionar opções e solicitar exclusão', () => {
-    const actions = { editing: true, remove: vi.fn(), renameOutput: vi.fn(), addOutput: vi.fn() }
+    const actions = { editing: true, remove: vi.fn(), renameOutput: vi.fn(), addOutput: vi.fn(), setWait: vi.fn() }
     const props = { id: 'node', type: 'options', data: { label: 'Escolha', outputs: [{ id: 'out', name: 'Sim' }] }, selected: false, dragging: false, selectable: true, deletable: true, draggable: true, isConnectable: true, zIndex: 0, positionAbsoluteX: 0, positionAbsoluteY: 0 } satisfies NodeProps
     render(<NodeActions.Provider value={actions}><LocalNodeView {...props} /></NodeActions.Provider>)
     fireEvent.change(screen.getByLabelText('Opção 1 de Escolha'), { target: { value: 'Não' } })

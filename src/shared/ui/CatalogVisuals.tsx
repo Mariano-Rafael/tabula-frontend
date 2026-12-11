@@ -17,5 +17,5 @@ export function CatalogStack() {
 }
 
 export function CatalogFooter() {
-  return <footer className="portfolios-footer"><div><span className="portfolios-footer-brand">Tabula<span>.</span></span><span>Seu espaço para organizar fluxos.</span><span>© {new Date().getFullYear()} Tabula</span></div></footer>
+  return <footer className="portfolios-footer"><div><span>© {new Date().getFullYear()} · Todos os direitos reservados.</span></div></footer>
 }

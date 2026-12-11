@@ -16,6 +16,7 @@ import { Pagination } from '../../shared/ui/Pagination'
 import { useCanEditPortfolio } from '../portfolios/permissions'
 import { CreateLocalFlow } from './CreateLocalFlow'
 import { listLocalFlows } from './localFlows'
+import { ProjectTabs } from '../projects/ProjectTabs'
 
 const renameSchema = z.object({ name: z.string().trim().min(1, 'Informe o nome do fluxo.').max(120, 'Use até 120 caracteres.') })
 type RenameValues = z.infer<typeof renameSchema>
@@ -89,6 +90,7 @@ export function FlowsPage() {
     {project.data && <Link className="back-link" to={`/portfolios/${encodeURIComponent(project.data.portfolioId)}`}>← Projetos</Link>}
     {project.isPending ? <p role="status">Carregando projeto...</p> : project.isError ? <div className="panel"><p role="alert">{errorMessage(project.error)}</p><Button variant="outline" onClick={() => void project.refetch()}>Tentar novamente</Button></div> : <>
       <div className="section-heading portfolios-heading"><div><p className="eyebrow">FLUXOS DO PROJETO</p><h1>{project.data.name}<span>.</span></h1><p className="muted">Visualize e organize os fluxos deste projeto.</p></div><div className="source-picker">{permission.data && !project.data.archived && <Button onClick={() => { setCreated(false); setShowPrototypeForm(true) }}>+ Novo fluxo</Button>}</div></div>
+      <ProjectTabs projectId={projectId} />
       {permission.isError && <p className="error-box" role="alert">Não foi possível verificar sua permissão. {errorMessage(permission.error)} <button className="text-link" onClick={() => void permission.refetch()}>Tentar novamente</button></p>}
       {created && <p role="status">Fluxo criado com sucesso.</p>}
       {showPrototypeForm && permission.data && !project.data.archived && <CreationDrawer title="Novo fluxo" pending={creating} onClose={() => setShowPrototypeForm(false)}>

@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useRef, useState, type ReactNode } from 'react'
-import { Link, useBeforeUnload } from 'react-router'
+import { Link, useBeforeUnload, useLocation } from 'react-router'
 import brandSymbol from '../../assets/tabula-symbol.png'
 import { useAuth } from '../../features/auth/AuthProvider'
 import { errorMessage } from '../api/client'
@@ -12,6 +12,8 @@ export function AppShell({ children, beforeLogout, workspaceClassName, footer }:
   const auth = useAuth()
   const client = useQueryClient()
   const confirm = useConfirm()
+  const location = useLocation()
+  const area = location.pathname.startsWith('/atendimentos') ? 'atendimentos' : location.pathname.startsWith('/dashboard') ? 'dashboard' : 'portfolios'
   const [logoutError, setLogoutError] = useState<string | null>(null)
   const [loggingOut, setLoggingOut] = useState(false)
   const logoutInProgress = useRef(false)
@@ -34,7 +36,12 @@ export function AppShell({ children, beforeLogout, workspaceClassName, footer }:
     <header className="topbar">
       <div className="topbar-identity">
         <Link className="brand" to="/portfolios"><img className="brand-mark small" src={brandSymbol} alt="" /> Tabula</Link>
-        <Breadcrumbs />
+        <nav className="topbar-nav" aria-label="Áreas do Tabula">
+          <Link className={area === 'portfolios' ? 'active' : ''} to="/portfolios">Portfólios</Link>
+          <Link className={area === 'atendimentos' ? 'active' : ''} to="/atendimentos">Atendimentos</Link>
+          <Link className={area === 'dashboard' ? 'active' : ''} to="/dashboard">Dashboard</Link>
+        </nav>
+        {area === 'portfolios' && <Breadcrumbs />}
       </div>
       <div className="account">
         <span className="account-avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><circle cx="12" cy="8" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg></span>

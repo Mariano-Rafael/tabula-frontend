@@ -11,6 +11,9 @@ import { Button } from '../shared/ui/button'
 import { ConfirmProvider } from '../shared/ui/ConfirmDialog'
 import { StyleLab } from '../features/stylelab/StyleLab'
 import { StyleLab2 } from '../features/stylelab/StyleLab2'
+import { AtendimentosPage } from '../features/atendimentos/AtendimentosPage'
+import { DashboardPage } from '../features/dashboard/DashboardPage'
+import { ProjectNluPage } from '../features/projects/ProjectNluPage'
 const EditorPage = lazy(() => import('../features/editor/EditorPage').then(module => ({ default: module.EditorPage })))
 
 function PortfolioRoute() {
@@ -25,6 +28,10 @@ function FlowRoute() {
   const { flowId } = useParams()
   return <EditorPage key={flowId} />
 }
+function ProjectNluRoute() {
+  const { projectId } = useParams()
+  return <ProjectNluPage key={projectId} />
+}
 
 function AppRoutes() {
   const auth = useAuth()
@@ -35,7 +42,10 @@ function AppRoutes() {
     <Route path="/portfolios" element={auth.account ? <PortfoliosPage /> : <Navigate to="/login" replace />} />
     <Route path="/portfolios/:portfolioId" element={auth.account ? <PortfolioRoute /> : <Navigate to="/login" replace />} />
     <Route path="/projects/:projectId" element={auth.account ? <ProjectRoute /> : <Navigate to="/login" replace />} />
+    <Route path="/projects/:projectId/nlu" element={auth.account ? <ProjectNluRoute /> : <Navigate to="/login" replace />} />
     <Route path="/flows/:flowId" element={auth.account ? <Suspense fallback={<main className="center-screen" role="status">Carregando editor...</main>}><FlowRoute /></Suspense> : <Navigate to="/login" replace />} />
+    <Route path="/atendimentos" element={auth.account ? <AtendimentosPage /> : <Navigate to="/login" replace />} />
+    <Route path="/dashboard" element={auth.account ? <DashboardPage /> : <Navigate to="/login" replace />} />
     <Route path="*" element={<Navigate to={auth.account ? '/portfolios' : '/login'} replace />} />
   </Routes>
 }

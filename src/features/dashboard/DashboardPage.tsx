@@ -1,0 +1,69 @@
+import { useState } from 'react'
+import '../atendimentos/atendimentos.css'
+import { Link } from 'react-router'
+import { AppShell } from '../../shared/ui/AppShell'
+import { CatalogFooter } from '../../shared/ui/CatalogVisuals'
+import { AtendimentoFilter, emptyAtendimentoFilter, type AtendimentoFilterValue } from '../atendimentos/AtendimentoFilter'
+import { conversationStateLabel, conversationStateTone, formatOpenedAt } from '../atendimentos/conversation'
+import { filterByAtendimentoDate, isAtendimentoDateRangeValid, useSimulationOverview } from '../atendimentos/localTestConversations'
+
+function dayKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+export function DashboardPage() {
+  const [filter, setFilter] = useState<AtendimentoFilterValue>(emptyAtendimentoFilter)
+  const overview = useSimulationOverview(filter)
+  const dateRangeValid = isAtendimentoDateRangeValid(filter)
+  const browserItems = filterByAtendimentoDate(overview.data?.conversations ?? [], filter)
+  const runtimeItems = filterByAtendimentoDate(overview.data?.runtimeSessions ?? [], filter)
+  const total = browserItems.length + runtimeItems.length
+  const active = browserItems.filter(item => item.state === 'ACTIVE').length + runtimeItems.filter(item => item.sessionStatus === 'OPEN' && item.state === 'WAITING').length
+  const closed = browserItems.filter(item => item.state === 'CLOSED').length + runtimeItems.filter(item => item.sessionStatus === 'CLOSED').length
+  const other = total - active - closed
+  const dirty = browserItems.filter(item => item.canvasDirty).length
+  const projects = new Map(overview.data?.projects.map(item => [item.id, item.name]) ?? [])
+  const flows = new Map(overview.data?.flows.map(item => [item.id, item.name]) ?? [])
+  const recentEntries = [...browserItems.map(item => ({ kind: 'browser' as const, item })), ...runtimeItems.map(item => ({ kind: 'runtime' as const, item }))].sort((a, b) => Date.parse(b.item.openedAt) - Date.parse(a.item.openedAt) || b.item.id.localeCompare(a.item.id))
+  const activityItems = [...browserItems, ...runtimeItems]
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date()
+    date.setHours(0, 0, 0, 0)
+    date.setDate(date.getDate() - (6 - index))
+    const key = dayKey(date)
+    return { key, label: date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }), count: activityItems.filter(item => { const opened = new Date(item.openedAt); return !Number.isNaN(opened.getTime()) && dayKey(opened) === key }).length }
+  })
+  const maxDay = Math.max(1, ...days.map(day => day.count))
+  const projectCounts = [...projects].map(([id, name]) => ({ id, name, count: browserItems.filter(item => item.projectId === id).length + runtimeItems.filter(item => item.projectId === id).length })).filter(item => item.count > 0).sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'pt-BR'))
+  const maxProject = Math.max(1, ...projectCounts.map(project => project.count))
+  const weekTotal = days.reduce((total, day) => total + day.count, 0)
+  const stats = [
+    { label: 'Total de atendimentos', value: total, note: 'Runtime e simulações locais', icon: '▦', color: 'pink' },
+    { label: 'Aguardando resposta', value: active, note: 'Sessões prontas para receber entrada', icon: '●', color: 'green' },
+    { label: 'Encerradas', value: closed, note: 'Sessões fechadas', icon: '✓', color: 'blue' },
+    { label: 'Concluídas ou com diagnóstico', value: other, note: 'Runtime terminal ou em diagnóstico', icon: '!', color: 'orange' },
+    { label: 'Canvas não salvo', value: dirty, note: 'Testes com alterações locais', icon: '✎', color: 'coral' },
+  ]
+
+  return <AppShell workspaceClassName="portfolios-workspace atendimento-workspace" footer={<CatalogFooter />}>
+    <div className="atendimento-page-heading"><div><p className="eyebrow">VISÃO GERAL · SIMULAÇÃO LOCAL</p><h1>Dashboard<span>.</span></h1><p className="muted">Explore a atividade dos testes e acompanhe suas conversas.</p></div><Link className="dashboard-link" to="/atendimentos">Ver atendimentos <span aria-hidden="true">↗</span></Link></div>
+    <AtendimentoFilter value={filter} onChange={setFilter} />
+    {overview.isPending ? <div className="panel" role="status">Carregando métricas...</div> : overview.isError ? <div className="panel"><p role="alert">Não foi possível carregar todos os dados. Nenhuma métrica parcial foi exibida.</p><button type="button" className="text-link" onClick={() => void overview.refetch()}>Tentar novamente</button></div> : !dateRangeValid ? <div className="panel">Ajuste o intervalo de data e hora acima para atualizar as métricas.</div> : <>
+      <div className="dashboard-section-heading"><div><h2>Visão geral</h2><p className="muted">Runtime e simulações dos filtros selecionados.</p></div></div>
+      <div className="dashboard-stats">{stats.map(stat => <div className={`dashboard-stat dashboard-stat-${stat.color}`} key={stat.label}><div className="dashboard-stat-top"><span className={`dashboard-stat-icon dashboard-icon-${stat.color}`} aria-hidden="true">{stat.icon}</span><span className="dashboard-stat-label">{stat.label}</span></div><strong className="dashboard-stat-value">{stat.value}</strong><span className="dashboard-stat-note">{stat.note}</span></div>)}</div>
+      <div className="dashboard-grid"><section className="dashboard-panel" aria-labelledby="activity-heading"><div className="dashboard-panel-heading"><div><h2 id="activity-heading">Atividade recente</h2><p>Atendimentos iniciados nos últimos 7 dias</p></div><span className="dashboard-panel-badge">{weekTotal} {weekTotal === 1 ? 'conversa' : 'conversas'} · 7 dias</span></div><div className="dashboard-chart" role="img" aria-label={`Atendimentos iniciados por dia: ${days.map(day => `${day.label}: ${day.count}`).join(', ')}`}>{days.map(day => <div className="dashboard-chart-column" key={day.key}><span>{day.count}</span><div className="dashboard-chart-track"><div className="dashboard-chart-bar" style={{ height: `${day.count / maxDay * 100}%` }} /></div><small>{day.label}</small></div>)}</div></section>
+        <section className="dashboard-panel" aria-labelledby="status-heading"><div className="dashboard-panel-heading"><div><h2 id="status-heading">Situação das conversas</h2><p>Distribuição dos atendimentos</p></div></div>{total === 0 ? <p className="dashboard-empty">Ainda não há atendimentos para exibir.</p> : <div className="dashboard-status-content"><div className="dashboard-donut" role="img" aria-label={`${active} aguardando resposta, ${closed} encerrados${other ? `, ${other} concluídos ou em diagnóstico` : ''}`} style={{ background: `conic-gradient(var(--brand-green) 0% ${active / total * 100}%, var(--brand-accent) ${active / total * 100}% ${(active + closed) / total * 100}%, color-mix(in srgb, var(--brand-ink) 18%, white) ${(active + closed) / total * 100}% 100%)` }}><div><strong>{total}</strong><span>total</span></div></div><div className="dashboard-breakdown">{[{ label: 'Aguardando resposta', count: active, color: 'green' }, { label: 'Encerrados', count: closed, color: 'violet' }, ...(other ? [{ label: 'Concluídos / diagnóstico', count: other, color: 'other' }] : [])].map(row => <div className="dashboard-breakdown-label" key={row.label}><span><i className={`dashboard-dot dashboard-dot-${row.color}`} />{row.label}</span><strong>{row.count} <small>({Math.round(row.count / total * 100)}%)</small></strong></div>)}</div></div>}</section>
+        <section className="dashboard-panel" aria-labelledby="projects-heading"><div className="dashboard-panel-heading"><div><h2 id="projects-heading">Atividade por projeto</h2><p>Projetos com mais atendimentos</p></div></div>{projectCounts.length ? <ol className="dashboard-projects">{projectCounts.slice(0, 5).map(project => <li key={project.id}><div className="dashboard-project-label"><span>{project.name}</span><strong>{project.count}</strong></div><div className="dashboard-project-track" aria-hidden="true"><span style={{ width: `${project.count / maxProject * 100}%` }} /></div></li>)}</ol> : <p className="dashboard-empty">Nenhum projeto com simulações neste filtro.</p>}</section>
+        <section className="dashboard-panel" aria-labelledby="recent-heading"><div className="dashboard-panel-heading"><div><h2 id="recent-heading">Atendimentos recentes</h2><p>Runtime e simulações do navegador</p></div><Link className="text-link" to="/atendimentos">Ver todas</Link></div>{recentEntries.length ? <ul className="dashboard-recent">{recentEntries.slice(0, 8).map(entry => {
+          const item = entry.item
+          let status: { label: string; tone: string }
+          if (entry.kind === 'runtime') {
+            status = { label: entry.item.sessionStatus === 'CLOSED' ? 'Encerrada' : entry.item.state === 'WAITING' ? 'Aguardando' : entry.item.state === 'FINISHED' ? 'Concluída' : 'Diagnóstico', tone: entry.item.sessionStatus === 'CLOSED' || entry.item.state === 'FINISHED' ? 'closed' : entry.item.state === 'DIAGNOSTIC' ? 'error' : 'active' }
+          } else {
+            status = { label: conversationStateLabel(entry.item.state), tone: conversationStateTone(entry.item.state) }
+          }
+          return <li key={`${entry.kind}:${item.id}`}><div><strong>{entry.kind === 'runtime' ? 'Runtime · ' : 'Simulação · '}{flows.get(item.flowId) ?? `Fluxo ${item.flowId}`}</strong><span>{projects.get(item.projectId) ?? `Projeto ${item.projectId}`} · {formatOpenedAt(item.openedAt)}</span></div><span className={`atendimento-state atendimento-state-${status.tone}`}>{status.label}</span></li>
+        })}</ul> : <p className="dashboard-empty">Atendimentos recentes aparecerão aqui.</p>}</section></div>
+    </>}
+  </AppShell>
+}

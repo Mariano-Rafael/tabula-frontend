@@ -1,0 +1,9 @@
+import { NavLink } from 'react-router'
+
+export function ProjectTabs({ projectId }: { projectId: string }) {
+  const base = `/projects/${encodeURIComponent(projectId)}`
+  return <nav className="project-tabs" aria-label="Áreas do projeto">
+    <NavLink end to={base}>Fluxos</NavLink>
+    <NavLink to={`${base}/nlu`}>Intenções e entidades</NavLink>
+  </nav>
+}

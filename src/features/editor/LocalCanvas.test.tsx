@@ -1,27 +1,33 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { MouseEvent } from 'react'
+import { useContext, type MouseEvent } from 'react'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { clearCsrf } from '../../shared/api/client'
 import { ConfirmProvider } from '../../shared/ui/ConfirmDialog'
-import { LocalCanvas } from './LocalCanvas'
+import { LocalCanvas, NodeActions } from './LocalCanvas'
 
 vi.mock('../auth/AuthProvider', () => ({ useAuth: () => ({ account: { id: 'user' } }) }))
 vi.mock('@xyflow/react', async importOriginal => {
   const actual = await importOriginal<typeof import('@xyflow/react')>()
   return {
     ...actual,
-    ReactFlow: ({ nodes, edges, onNodeClick, onEdgeClick, onConnect }: {
-      nodes: { id: string; selected?: boolean; data: { label?: string } }[]; edges: { id: string }[]
+    ReactFlow: ({ nodes, edges, onNodeClick, onEdgeClick, onConnect, onMoveEnd }: {
+      nodes: { id: string; selected?: boolean; data: { label?: string } }[]; edges: { id: string; data?: { color?: string } }[]
       onNodeClick: (event: MouseEvent<HTMLButtonElement>, node: { id: string }) => void; onEdgeClick: (event: null, edge: { id: string }) => void
+      onMoveEnd?: (_event: unknown, viewport: { x: number; y: number; zoom: number }) => void
       onConnect: (connection: { source: string; target: string; sourceHandle: string; targetHandle: null }) => void
-    }) => <div data-testid="local-canvas">{nodes.map(node => <button className={`react-flow__node${node.selected ? ' selected' : ''}`} aria-pressed={!!node.selected} key={node.id} onMouseDown={event => event.preventDefault()} onClick={event => onNodeClick(event, node)}>{node.data.label || node.id}</button>)}
-      {edges.map(edge => <button className="react-flow__edge" key={edge.id} onClick={() => onEdgeClick(null, edge)}>Selecionar conexão</button>)}
-      {nodes.length >= 2 && <button onClick={() => onConnect({ source: nodes[0].id, target: nodes[1].id, sourceHandle: 'out', targetHandle: null })}>Conectar teste</button>}
-      {nodes.length >= 2 && <button onClick={() => onConnect({ source: nodes[1].id, target: nodes[0].id, sourceHandle: '__tabula_default_output__', targetHandle: null })}>Conectar saída padrão</button>}
-    </div>,
+    }) => {
+      const actions = useContext(NodeActions)
+      return <div data-testid="local-canvas">{nodes.map(node => <button className={`react-flow__node${node.selected ? ' selected' : ''}`} aria-pressed={!!node.selected} key={node.id} onMouseDown={event => event.preventDefault()} onClick={event => onNodeClick(event, node)}>{node.data.label || node.id}</button>)}
+        {edges.map(edge => <button className="react-flow__edge" data-edge-color={edge.data?.color} key={edge.id} onClick={() => onEdgeClick(null, edge)}>Selecionar conexão</button>)}
+        {nodes.length >= 2 && <button onClick={() => onConnect({ source: nodes[0].id, target: nodes[1].id, sourceHandle: 'out', targetHandle: null })}>Conectar teste</button>}
+        {nodes.length >= 2 && <button onClick={() => onConnect({ source: nodes[1].id, target: nodes[0].id, sourceHandle: '__tabula_default_output__', targetHandle: null })}>Conectar saída padrão</button>}
+        {nodes.length > 0 && <button onClick={() => actions?.setWait(nodes[0].id, true)}>Marcar espera teste</button>}
+        <button onClick={() => onMoveEnd?.(null, { x: 25, y: 30, zoom: 1.4 })}>Pan e zoom de teste</button>
+      </div>
+    },
     Background: () => null, Controls: () => null, Handle: () => null, MiniMap: () => null, useUpdateNodeInternals: () => vi.fn(),
   }
 })
@@ -40,6 +46,52 @@ function setup(fetchMock: ReturnType<typeof vi.fn>, source: string | null = null
 afterEach(() => { cleanup(); clearCsrf(); vi.unstubAllGlobals() })
 
 describe('canvas local com API fixture', () => {
+  it('marca espera no nó e persiste a configuração sem mudar seu tipo', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/auth/csrf')) return response({ headerName: 'X-CSRF-TOKEN', token: 'fixture' })
+      if (url.endsWith('/draft') && init.method === 'GET') return response(initial, 200, { ETag: '"1"' })
+      if (url.endsWith('/draft') && init.method === 'PUT') return response(JSON.parse(String(init.body)), 200, { ETag: '"2"' })
+      throw new Error(`Rota inesperada: ${url}`)
+    })
+    const user = userEvent.setup()
+    setup(fetchMock)
+    await screen.findByTestId('local-canvas')
+    expect(within(screen.getByRole('complementary', { name: 'Menu do diagrama' })).queryByRole('button', { name: 'Pergunta' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Marcar espera teste' }))
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1].method === 'PUT')).toBe(true))
+    const body = JSON.parse(String(fetchMock.mock.calls.find(call => call[1].method === 'PUT')![1].body))
+    expect(body.nodes[0]).toMatchObject({ type: 'text', data: { waitForUserInput: true, future: { kept: true } } })
+  })
+
+  it('esconde o botão de testar enquanto o inspetor de nó está aberto', async () => {
+    setup(vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/draft') && init.method === 'GET') return response(initial, 200, { ETag: '"1"' })
+      throw new Error(`Rota inesperada: ${url}`)
+    }))
+    const user = userEvent.setup()
+    await screen.findByTestId('local-canvas')
+    expect(screen.getByRole('button', { name: 'Testar fluxo no chat' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Início' }))
+    expect(screen.getByRole('complementary', { name: 'Detalhes do nó' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Testar fluxo no chat' })).not.toBeInTheDocument()
+  })
+
+  it('pan e zoom não habilitam salvar quando o documento não mudou', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/draft') && init.method === 'GET') return response(initial, 200, { ETag: '"1"' })
+      throw new Error(`Rota inesperada: ${url}`)
+    })
+    const user = userEvent.setup()
+    setup(fetchMock)
+    await screen.findByTestId('local-canvas')
+    const save = screen.getByRole('button', { name: 'Salvar' })
+    expect(save).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: 'Pan e zoom de teste' }))
+    expect(save).toBeDisabled()
+    expect(fetchMock.mock.calls.some(([, init]) => init.method === 'PUT')).toBe(false)
+  })
+
   it('copia nós e conexões selecionados e confirma exclusão múltipla', async () => {
     const canvas = { ...initial, edges: [{ id: 'e', source: 'a', target: 'b', sourceHandle: 'out', targetHandle: null }] }
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
@@ -92,6 +144,46 @@ describe('canvas local com API fixture', () => {
     const body = JSON.parse(String(fetchMock.mock.calls.find(call => call[1].method === 'PUT')![1].body))
     expect(body.nodes[0].data).toMatchObject({ conditionType: 'entity', conditionValue: 'documento', isOpen: true, inputLabel: 'Início', inputColor: '#f59e0b', future: { kept: true }, outputs: [{ id: 'out', response: 'Resposta' }] })
     expect(body.edges).toEqual(canvas.edges)
+  })
+
+  it('permite configurar condição booleana true/false', async () => {
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/auth/csrf')) return response({ headerName: 'X-CSRF-TOKEN', token: 'fixture' })
+      if (url.endsWith('/draft') && init.method === 'GET') return response(initial, 200, { ETag: '"1"' })
+      if (url.endsWith('/draft') && init.method === 'PUT') return response(JSON.parse(String(init.body)), 200, { ETag: '"2"' })
+      throw new Error(`Rota inesperada: ${url}`)
+    })
+    const user = userEvent.setup()
+    setup(fetchMock)
+    await user.click(await screen.findByRole('button', { name: 'Início' }))
+    await user.selectOptions(screen.getByLabelText('Condição de entrada'), 'boolean')
+    expect(screen.getByLabelText('Valor booleano')).toHaveValue('true')
+    await user.selectOptions(screen.getByLabelText('Valor booleano'), 'false')
+    await user.click(screen.getByRole('button', { name: 'Salvar' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1].method === 'PUT')).toBe(true))
+    const body = JSON.parse(String(fetchMock.mock.calls.find(call => call[1].method === 'PUT')![1].body))
+    expect(body.nodes[0].data).toMatchObject({ conditionType: 'boolean', conditionValue: 'false' })
+  })
+
+  it('usa a cor da saída do nó de origem e atualiza conexões existentes', async () => {
+    const canvas = {
+      ...initial,
+      nodes: [{ ...initial.nodes[0], data: { ...initial.nodes[0].data, outputColor: '#123456' } }, initial.nodes[1]],
+      edges: [],
+    }
+    const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/draft') && init.method === 'GET') return response(canvas, 200, { ETag: '"1"' })
+      throw new Error(`Rota inesperada: ${url}`)
+    })
+    const user = userEvent.setup()
+    setup(fetchMock)
+    await screen.findByTestId('local-canvas')
+    await user.click(screen.getByRole('button', { name: 'Conectar teste' }))
+    const edge = screen.getByRole('button', { name: 'Selecionar conexão' })
+    expect(edge).toHaveAttribute('data-edge-color', '#123456')
+    await user.click(screen.getByRole('button', { name: 'Início' }))
+    fireEvent.change(screen.getByLabelText('Cor da saída'), { target: { value: '#abcdef' } })
+    expect(edge).toHaveAttribute('data-edge-color', '#abcdef')
   })
 
   it('confirma antes de remover conexões', async () => {

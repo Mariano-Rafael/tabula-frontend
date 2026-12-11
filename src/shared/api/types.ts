@@ -30,3 +30,27 @@ export interface Flow {
   editorManaged?: boolean
   targetId?: string | null
 }
+
+export type ConversationMode = 'V1' | 'V2'
+
+export interface ConversationView {
+  id: string
+  projectId: string
+  targetId: string
+  mode: ConversationMode
+  state: string
+  createdBy: string
+  openedAt: string | null
+  closedAt: string | null
+  errorCode: string | null
+}
+
+export interface TurnView {
+  id: string
+  sequence: number
+  state: string
+  text: string
+  output: Array<Record<string, unknown>>
+  createdAt: string
+  errorCode: string | null
+}
