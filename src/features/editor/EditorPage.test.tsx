@@ -41,6 +41,7 @@ function fixture(options: { role?: string; existing?: boolean; conflict?: boolea
     if (url.includes('/members?')) return json(page([{ userId: 'user', role: options.role ?? 'EDITOR' }]))
     if (url.endsWith('/flows/f1')) return json({ id: 'f1', projectId: 'p1', name: 'Meu fluxo', type: options.local || options.managed ? 'LOCAL' : 'DIALOG', archived: false, editorManaged: managed })
     if (url.endsWith('/projects/p1')) return json({ id: 'p1', portfolioId: 'portfolio', name: 'Projeto', description: null, archived: false })
+    if (url.endsWith('/projects/p1/nlu-library')) return json({ intents: [], entities: [] }, 200, { ETag: '"nlu-0"' })
     if (url.includes('/flows/f1/versions?')) return json(page([managed ? { id: 'v1', flowId: 'f1', number: 1, name: 'Versão 1', revision: 1, createdAt: '' } : { id: 'v1', flowId: 'f1', number: 1, state: 'READY', createdAt: '' }]))
     if (url.endsWith('/flows/f1/migrate-editor')) {
       if (options.migrationError) return json({ code: 'FLOW_VERSION_NOT_READY' }, 409, { 'Content-Type': 'application/problem+json' })

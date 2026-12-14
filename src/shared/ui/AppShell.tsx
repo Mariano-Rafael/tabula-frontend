@@ -13,7 +13,7 @@ export function AppShell({ children, beforeLogout, workspaceClassName, footer }:
   const client = useQueryClient()
   const confirm = useConfirm()
   const location = useLocation()
-  const area = location.pathname.startsWith('/atendimentos') ? 'atendimentos' : location.pathname.startsWith('/dashboard') ? 'dashboard' : 'portfolios'
+  const area = location.pathname.startsWith('/atendimentos') ? 'atendimentos' : location.pathname.startsWith('/dashboard') ? 'dashboard' : location.pathname.startsWith('/usuarios') ? 'usuarios' : 'portfolios'
   const [logoutError, setLogoutError] = useState<string | null>(null)
   const [loggingOut, setLoggingOut] = useState(false)
   const logoutInProgress = useRef(false)
@@ -40,6 +40,7 @@ export function AppShell({ children, beforeLogout, workspaceClassName, footer }:
           <Link className={area === 'portfolios' ? 'active' : ''} to="/portfolios">Portfólios</Link>
           <Link className={area === 'atendimentos' ? 'active' : ''} to="/atendimentos">Atendimentos</Link>
           <Link className={area === 'dashboard' ? 'active' : ''} to="/dashboard">Dashboard</Link>
+          {auth.account?.admin && <Link className={area === 'usuarios' ? 'active' : ''} to="/usuarios">Usuários</Link>}
         </nav>
         {area === 'portfolios' && <Breadcrumbs />}
       </div>

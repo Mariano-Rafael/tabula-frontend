@@ -7,12 +7,14 @@
 .atendimento-page-heading .muted, .atendimento-list-heading .muted, .dashboard-section-heading .muted { font-size: .9rem; }
 .atendimento-workspace .atendimento-filter { padding: 18px 20px; gap: 16px; border: 2px solid var(--brand-ink); border-bottom-width: 3px; border-radius: 18px; background: var(--brand-white); box-shadow: none; }
 .atendimento-workspace .atendimento-filter label { color: var(--brand-navy); font-size: .75rem; }
-.atendimento-workspace .atendimento-filter select, .atendimento-workspace .atendimento-date-range input { border: 2px solid var(--brand-ink); border-radius: 12px; background: var(--brand-white); }
+.atendimento-workspace .atendimento-filter select, .atendimento-workspace .atendimento-date-range input { min-height: 42px; padding: 9px 12px; border: 2px solid var(--brand-ink); border-radius: 12px; background: var(--brand-white); font-size: .85rem; font-weight: 600; }
 .atendimento-workspace .atendimento-date-range { display: grid; grid-template-columns: repeat(2, minmax(190px, 1fr)); flex: 2 1 420px; gap: 12px; align-items: end; }
 .atendimento-workspace .atendimento-date-range label { min-width: 0; }
-.atendimento-date-clear { justify-self: start; font-size: .75rem; }
+.atendimento-filter-actions { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 16px; padding-top: 8px; border-top: 1px solid #f0edf5; }
+.atendimento-date-clear { font-size: .78rem; }
 @media (max-width: 600px) { .atendimento-workspace .atendimento-date-range { grid-template-columns: 1fr; flex-basis: 100%; } }
-.atendimento-list-heading, .dashboard-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 32px 0 16px; }
+.atendimento-list-heading, .dashboard-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 32px 0 16px; }
+.atendimento-list-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .atendimento-list-heading h2, .dashboard-section-heading h2 { font-size: 1.25rem; }
 .atendimento-count, .dashboard-panel-badge { padding: 5px 10px; border: 1px solid var(--brand-ink); border-radius: 999px; background: color-mix(in srgb, var(--brand-accent) 12%, white); color: var(--brand-navy); font-size: .72rem; font-weight: 800; white-space: nowrap; }
 .atendimento-workspace .atendimento-state { border: 1px solid var(--brand-ink); }
@@ -22,7 +24,7 @@
 .atendimento-workspace .atendimento-state-pending { color: #78520a; background: color-mix(in srgb, var(--brand-amber) 22%, white); }
 .atendimento-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start; }
 .atendimento-list { gap: 10px; }
-.atendimento-card { display: block; width: 100%; padding: 18px; border: 2px solid var(--brand-ink); border-bottom-width: 3px; border-radius: 18px; background: var(--brand-white); color: var(--brand-navy); text-align: left; box-shadow: none; cursor: pointer; transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease; }
+.atendimento-workspace .atendimento-card { display: flex; flex-direction: column; align-items: stretch; gap: 0; width: 100%; padding: 18px; border: 2px solid var(--brand-ink); border-bottom-width: 3px; border-radius: 18px; background: var(--brand-white); color: var(--brand-navy); text-align: left; box-shadow: none; cursor: pointer; transition: border-color .2s ease, box-shadow .2s ease, transform .2s ease; }
 .atendimento-card:hover { border-color: var(--brand-accent); box-shadow: 0 5px 0 color-mix(in srgb, var(--brand-accent) 20%, transparent); transform: translateY(-1px); }
 .atendimento-card:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 3px; }
 .atendimento-card-selected { border-color: var(--brand-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent) 18%, transparent); }
@@ -31,7 +33,7 @@
 .atendimento-card-browser:hover, .atendimento-card-browser.atendimento-card-selected { border-color: var(--brand-magenta); box-shadow: 0 5px 0 color-mix(in srgb, var(--brand-magenta) 24%, transparent); }
 .atendimento-card-runtime:hover, .atendimento-card-runtime.atendimento-card-selected { border-color: var(--brand-amber); box-shadow: 0 5px 0 color-mix(in srgb, var(--brand-amber) 28%, transparent); }
 .atendimento-card-top { display: grid; width: 100%; grid-template-columns: 38px minmax(0, 1fr); align-items: start; gap: 12px; }
-.atendimento-card-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border: 2px solid var(--brand-ink); border-bottom-width: 3px; border-radius: 14px; color: var(--brand-navy); font-size: 1.05rem; }
+.atendimento-card-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border: 2px solid var(--brand-ink); border-bottom-width: 3px; border-radius: 14px; color: var(--brand-navy); font-size: 1.05rem; line-height: 1; }
 .atendimento-card-icon-browser { background: color-mix(in srgb, var(--brand-magenta) 18%, white); color: var(--brand-magenta); }
 .atendimento-card-icon-runtime { background: color-mix(in srgb, var(--brand-amber) 24%, white); color: #a76b09; }
 .atendimento-card-title { flex: 1; min-width: 0; display: grid; gap: 3px; overflow-wrap: anywhere; }
@@ -41,7 +43,7 @@
 .atendimento-card-dates span { display: grid; gap: 1px; min-width: 0; overflow-wrap: anywhere; }
 .atendimento-card-dates b { color: #918a9e; font-size: .61rem; font-weight: 800; text-transform: uppercase; letter-spacing: .035em; }
 .atendimento-card-detail { color: #918a9e; font-size: .67rem; }
-.atendimento-card-bottom { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid #f0edf5; color: #777188; font-size: .73rem; }
+.atendimento-card-bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid #f0edf5; color: #777188; font-size: .73rem; }
 .atendimento-card-finalized { display: grid; gap: 1px; margin-left: auto; text-align: right; color: #777188; font-size: .68rem; }
 .atendimento-card-finalized b { color: #918a9e; font-size: .61rem; font-weight: 800; text-transform: uppercase; letter-spacing: .035em; }
 .atendimento-transcript-close:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 3px; }
@@ -105,3 +107,18 @@
 .dashboard-projects, .dashboard-recent { display: grid; gap: 0; margin: 14px 0 0; padding: 0; list-style: none; }.dashboard-projects li, .dashboard-recent li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid #f1edf5; font-size: .8rem; }.dashboard-projects li:last-child, .dashboard-recent li:last-child { border-bottom: 0; }.dashboard-recent li div { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }.dashboard-recent li div span { color: #827b91; font-size: .7rem; }.dashboard-empty { margin-top: 24px; color: #827b91; font-size: .8rem; }
 @media (max-width: 900px) { .atendimento-workspace .dashboard-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 600px) { .dashboard-grid { grid-template-columns: 1fr; } .atendimento-workspace .atendimento-filter label { min-width: 100%; } .atendimento-card-top { grid-template-columns: 32px minmax(0, 1fr); gap: 8px; }.atendimento-card-icon { width: 32px; height: 32px; } .dashboard-stat-top { align-items: start; } }
+.dashboard-nlu-heading { margin-top: 28px; }
+.atendimento-workspace .dashboard-nlu-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.dashboard-intent-conf { color: #827b91; font-weight: 600; }
+.dashboard-entity-bar { background: var(--brand-green) !important; }
+.atendimento-source-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.atendimento-pill { padding: 6px 12px; border: 2px solid var(--brand-ink); border-bottom-width: 3px; border-radius: 999px; background: var(--brand-white); color: var(--brand-navy); font-size: .74rem; font-weight: 800; cursor: pointer; }
+.atendimento-pill:hover { border-color: var(--brand-accent); }
+.atendimento-pill-active { background: var(--brand-accent); border-color: var(--brand-ink); color: #fff; }
+.atendimento-card-header-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.atendimento-card-flow { color: #675f7d; font-size: .74rem; font-weight: 700; }
+.atendimento-origin-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: .68rem; font-weight: 800; }
+.atendimento-origin-runtime { background: color-mix(in srgb, var(--brand-amber) 22%, white); color: #8a5600; }
+.atendimento-origin-browser { background: color-mix(in srgb, var(--brand-magenta) 16%, white); color: #a31858; }
+.atendimento-transcript-summary { display: flex; flex-wrap: wrap; gap: 14px; padding: 10px 18px; border-bottom: 1px solid #eee9f4; background: #faf8fc; color: var(--brand-navy); font-size: .75rem; }
+.atendimento-transcript-summary strong { color: var(--brand-accent); }

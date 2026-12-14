@@ -74,4 +74,12 @@ describe('nós locais', () => {
     view.rerender(<NodeActions.Provider value={{ ...baseActions, optionTargetIds: new Set(['child']) }}><LocalNodeView {...props} /></NodeActions.Provider>)
     expect(screen.queryByText('Sem condição específica')).not.toBeInTheDocument()
   })
+
+  it('exibe condição fixa Fallback para nós ligados por fallback', () => {
+    const actions = { editing: false, remove: vi.fn(), renameOutput: vi.fn(), addOutput: vi.fn(), setWait: vi.fn(), fallbackTargetIds: new Set(['fb']) }
+    const props = { id: 'fb', type: 'text', data: { label: 'Não entendi', conditionType: 'intent', conditionValue: 'antiga' }, selected: false, dragging: false, selectable: true, deletable: true, draggable: true, isConnectable: true, zIndex: 0, positionAbsoluteX: 0, positionAbsoluteY: 0 } satisfies NodeProps
+    render(<NodeActions.Provider value={actions}><LocalNodeView {...props} /></NodeActions.Provider>)
+    expect(screen.getByText('Fallback')).toBeInTheDocument()
+    expect(screen.queryByText('# antiga')).not.toBeInTheDocument()
+  })
 })

@@ -2,7 +2,17 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, clearCsrf, refreshCsrf, request, setUnauthorizedHandler } from '../../shared/api/client'
 
-export interface Account { id: string; name: string; email: string; admin: boolean; active: boolean }
+export interface Account {
+  id: string
+  name: string
+  email: string
+  admin: boolean
+  active: boolean
+  authProvider?: string
+  emailVerified?: boolean
+  createdAt?: string
+  lastLoginAt?: string | null
+}
 interface AuthContextValue {
   account: Account | null
   loading: boolean
@@ -10,6 +20,8 @@ interface AuthContextValue {
   expired: boolean
   retry: () => void
   login: (email: string, password: string) => Promise<void>
+  loginWithGoogle: (credential: string) => Promise<void>
+  verifyRegistration: (email: string, code: string) => Promise<void>
   logout: () => Promise<void>
 }
 const AuthContext = createContext<AuthContextValue | null>(null)
@@ -36,6 +48,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setExpired(wasExpired)
   }, [queryClient])
 
+  const establishSession = useCallback(async (data: Account) => {
+    clearCsrf()
+    await refreshCsrf()
+    queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'session' })
+    queryClient.getMutationCache().clear()
+    queryClient.setQueryData(['session'], data)
+    setExpired(false)
+  }, [queryClient])
+
   useEffect(() => {
     setUnauthorizedHandler(() => clearSession(true))
     return () => setUnauthorizedHandler(null)
@@ -52,18 +73,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { data } = await request<Account>('/auth/login', {
         method: 'POST', body: JSON.stringify({ email, password }), skipUnauthorized: true,
       })
-      clearCsrf()
+      await establishSession(data)
+    },
+    loginWithGoogle: async (credential) => {
       await refreshCsrf()
-      queryClient.removeQueries({ predicate: query => query.queryKey[0] !== 'session' })
-      queryClient.getMutationCache().clear()
-      queryClient.setQueryData(['session'], data)
-      setExpired(false)
+      const { data } = await request<Account>('/auth/google', {
+        method: 'POST', body: JSON.stringify({ credential }), skipUnauthorized: true,
+      })
+      await establishSession(data)
+    },
+    verifyRegistration: async (email, code) => {
+      await refreshCsrf()
+      const { data } = await request<Account>('/auth/register/verify', {
+        method: 'POST', body: JSON.stringify({ email, code }), skipUnauthorized: true,
+      })
+      await establishSession(data)
     },
     logout: async () => {
       await request<void>('/auth/logout', { method: 'POST' })
       clearSession(false)
     },
-  }), [session.data, session.isPending, session.error, session.refetch, expired, queryClient, clearSession])
+  }), [session.data, session.isPending, session.error, session.refetch, expired, establishSession, clearSession])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

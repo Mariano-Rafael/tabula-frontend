@@ -27,6 +27,28 @@ export interface LocalTestMessage {
   options?: { id: string; label: string }[] | null
 }
 
+export interface RuntimeIntentStat {
+  intent: string
+  count: number
+  avgConfidence: number | null
+}
+
+export interface RuntimeEntityStat {
+  entity: string
+  count: number
+}
+
+export interface RuntimeAnalytics {
+  totalSessions: number
+  totalTurns: number
+  recognizedTurns: number
+  fallbackTurns: number
+  fallbackRate: number | null
+  avgConfidence: number | null
+  topIntents: RuntimeIntentStat[]
+  topEntities: RuntimeEntityStat[]
+}
+
 export interface SimulationOverview {
   portfolios: Portfolio[]
   projects: Project[]
@@ -162,6 +184,85 @@ export function useRuntimeHistory(id: string | null) {
     queryKey: ['runtime-session-events', id],
     enabled: !!id,
     queryFn: ({ signal }) => listAllRuntimeEvents(id!, signal),
+  })
+}
+
+export function useRuntimeAnalytics(projectIds: string[], filter: AtendimentoFilterValue, enabled: boolean) {
+  const sortedIds = [...projectIds].sort()
+  return useQuery({
+    queryKey: ['runtime-analytics', sortedIds, filter.flowId, filter.dateFrom, filter.dateTo],
+    enabled: enabled && sortedIds.length > 0 && isAtendimentoDateRangeValid(filter),
+    queryFn: async ({ signal }): Promise<RuntimeAnalytics | null> => {
+      const params = new URLSearchParams()
+      if (filter.flowId) params.set('flowId', filter.flowId)
+      if (filter.dateFrom) {
+        const parsed = Date.parse(filter.dateFrom)
+        if (Number.isFinite(parsed)) params.set('from', new Date(parsed).toISOString())
+      }
+      if (filter.dateTo) {
+        const parsed = Date.parse(filter.dateTo)
+        if (Number.isFinite(parsed)) params.set('to', new Date(parsed + 60_000 - 1).toISOString())
+      }
+      const suffix = params.toString() ? `?${params.toString()}` : ''
+      const responses = await mapLimited(sortedIds, async projectId => {
+        try {
+          const result = await request<RuntimeAnalytics>(`/projects/${encodeURIComponent(projectId)}/runtime-analytics${suffix}`, { signal })
+          return result.data
+        } catch {
+          return null
+        }
+      })
+      const valid = responses.filter((item): item is RuntimeAnalytics => item !== null)
+      if (!valid.length) return null
+      let totalSessions = 0
+      let totalTurns = 0
+      let recognizedTurns = 0
+      let fallbackTurns = 0
+      let confWeightedSum = 0
+      let confWeight = 0
+      const intents = new Map<string, { count: number; confSum: number; confCount: number }>()
+      const entities = new Map<string, number>()
+      for (const item of valid) {
+        totalSessions += item.totalSessions
+        totalTurns += item.totalTurns
+        recognizedTurns += item.recognizedTurns
+        fallbackTurns += item.fallbackTurns
+        if (item.avgConfidence !== null && item.recognizedTurns > 0) {
+          confWeightedSum += item.avgConfidence * item.recognizedTurns
+          confWeight += item.recognizedTurns
+        }
+        for (const stat of item.topIntents) {
+          const prev = intents.get(stat.intent) ?? { count: 0, confSum: 0, confCount: 0 }
+          prev.count += stat.count
+          if (stat.avgConfidence !== null) {
+            prev.confSum += stat.avgConfidence * stat.count
+            prev.confCount += stat.count
+          }
+          intents.set(stat.intent, prev)
+        }
+        for (const ent of item.topEntities) {
+          entities.set(ent.entity, (entities.get(ent.entity) ?? 0) + ent.count)
+        }
+      }
+      const topIntents = [...intents.entries()]
+        .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
+        .slice(0, 8)
+        .map(([intent, stat]) => ({ intent, count: stat.count, avgConfidence: stat.confCount > 0 ? stat.confSum / stat.confCount : null }))
+      const topEntities = [...entities.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 8)
+        .map(([entity, count]) => ({ entity, count }))
+      return {
+        totalSessions,
+        totalTurns,
+        recognizedTurns,
+        fallbackTurns,
+        fallbackRate: totalTurns > 0 ? fallbackTurns / totalTurns : null,
+        avgConfidence: confWeight > 0 ? confWeightedSum / confWeight : null,
+        topIntents,
+        topEntities,
+      }
+    },
   })
 }
 

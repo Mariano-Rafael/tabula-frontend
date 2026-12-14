@@ -5,7 +5,7 @@ import { AppShell } from '../../shared/ui/AppShell'
 import { CatalogFooter } from '../../shared/ui/CatalogVisuals'
 import { AtendimentoFilter, emptyAtendimentoFilter, type AtendimentoFilterValue } from '../atendimentos/AtendimentoFilter'
 import { conversationStateLabel, conversationStateTone, formatOpenedAt } from '../atendimentos/conversation'
-import { filterByAtendimentoDate, isAtendimentoDateRangeValid, useSimulationOverview } from '../atendimentos/localTestConversations'
+import { filterByAtendimentoDate, isAtendimentoDateRangeValid, useRuntimeAnalytics, useSimulationOverview } from '../atendimentos/localTestConversations'
 
 function dayKey(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
@@ -14,6 +14,8 @@ function dayKey(date: Date) {
 export function DashboardPage() {
   const [filter, setFilter] = useState<AtendimentoFilterValue>(emptyAtendimentoFilter)
   const overview = useSimulationOverview(filter)
+  const projectIds = overview.data?.projects.map(project => project.id) ?? []
+  const nlu = useRuntimeAnalytics(projectIds, filter, !overview.isPending && !overview.isError)
   const dateRangeValid = isAtendimentoDateRangeValid(filter)
   const browserItems = filterByAtendimentoDate(overview.data?.conversations ?? [], filter)
   const runtimeItems = filterByAtendimentoDate(overview.data?.runtimeSessions ?? [], filter)
@@ -64,6 +66,19 @@ export function DashboardPage() {
           }
           return <li key={`${entry.kind}:${item.id}`}><div><strong>{entry.kind === 'runtime' ? 'Runtime · ' : 'Simulação · '}{flows.get(item.flowId) ?? `Fluxo ${item.flowId}`}</strong><span>{projects.get(item.projectId) ?? `Projeto ${item.projectId}`} · {formatOpenedAt(item.openedAt)}</span></div><span className={`atendimento-state atendimento-state-${status.tone}`}>{status.label}</span></li>
         })}</ul> : <p className="dashboard-empty">Atendimentos recentes aparecerão aqui.</p>}</section></div>
+      {nlu.data && <>
+        <div className="dashboard-section-heading dashboard-nlu-heading"><div><h2>Inteligência NLU (Runtime)</h2><p className="muted">Desempenho do reconhecimento de intenções e entidades nos turnos do runtime.</p></div></div>
+        <div className="dashboard-stats dashboard-nlu-stats">
+          <div className="dashboard-stat dashboard-stat-blue"><div className="dashboard-stat-top"><span className="dashboard-stat-icon dashboard-icon-blue" aria-hidden="true">⇄</span><span className="dashboard-stat-label">Turnos avaliados</span></div><strong className="dashboard-stat-value">{nlu.data.totalTurns}</strong><span className="dashboard-stat-note">Mensagens classificadas pelo NLU</span></div>
+          <div className="dashboard-stat dashboard-stat-green"><div className="dashboard-stat-top"><span className="dashboard-stat-icon dashboard-icon-green" aria-hidden="true">#</span><span className="dashboard-stat-label">Intenções reconhecidas</span></div><strong className="dashboard-stat-value">{nlu.data.recognizedTurns}</strong><span className="dashboard-stat-note">{nlu.data.totalTurns > 0 ? `${Math.round(nlu.data.recognizedTurns / nlu.data.totalTurns * 100)}% dos turnos` : 'Sem turnos no período'}</span></div>
+          <div className="dashboard-stat dashboard-stat-orange"><div className="dashboard-stat-top"><span className="dashboard-stat-icon dashboard-icon-orange" aria-hidden="true">↺</span><span className="dashboard-stat-label">Taxa de fallback</span></div><strong className="dashboard-stat-value">{nlu.data.fallbackRate !== null ? `${Math.round(nlu.data.fallbackRate * 100)}%` : '—'}</strong><span className="dashboard-stat-note">{nlu.data.fallbackTurns} {nlu.data.fallbackTurns === 1 ? 'turno sem intenção' : 'turnos sem intenção'}</span></div>
+          <div className="dashboard-stat dashboard-stat-pink"><div className="dashboard-stat-top"><span className="dashboard-stat-icon dashboard-icon-violet" aria-hidden="true">★</span><span className="dashboard-stat-label">Confiança média</span></div><strong className="dashboard-stat-value">{nlu.data.avgConfidence !== null ? `${Math.round(nlu.data.avgConfidence * 100)}%` : '—'}</strong><span className="dashboard-stat-note">Média das intenções reconhecidas</span></div>
+        </div>
+        <div className="dashboard-grid">
+          <section className="dashboard-panel" aria-labelledby="top-intents-heading"><div className="dashboard-panel-heading"><div><h2 id="top-intents-heading">Intenções mais acionadas</h2><p>Ranking de intenções reconhecidas no runtime</p></div></div>{nlu.data.topIntents.length ? <ol className="dashboard-projects">{nlu.data.topIntents.map(intent => { const maxIntent = Math.max(1, nlu.data!.topIntents[0]?.count ?? 1); return <li key={intent.intent}><div className="dashboard-project-label"><span><code>#{intent.intent}</code></span><strong>{intent.count}{intent.avgConfidence !== null ? <small className="dashboard-intent-conf"> · {Math.round(intent.avgConfidence * 100)}%</small> : null}</strong></div><div className="dashboard-project-track" aria-hidden="true"><span style={{ width: `${intent.count / maxIntent * 100}%` }} /></div></li> })}</ol> : <p className="dashboard-empty">Nenhuma intenção reconhecida neste filtro ainda.</p>}</section>
+          <section className="dashboard-panel" aria-labelledby="top-entities-heading"><div className="dashboard-panel-heading"><div><h2 id="top-entities-heading">Entidades mais extraídas</h2><p>Entidades identificadas nas mensagens dos usuários</p></div></div>{nlu.data.topEntities.length ? <ol className="dashboard-projects">{nlu.data.topEntities.map(entity => { const maxEntity = Math.max(1, nlu.data!.topEntities[0]?.count ?? 1); return <li key={entity.entity}><div className="dashboard-project-label"><span><code>@{entity.entity}</code></span><strong>{entity.count}</strong></div><div className="dashboard-project-track" aria-hidden="true"><span className="dashboard-entity-bar" style={{ width: `${entity.count / maxEntity * 100}%` }} /></div></li> })}</ol> : <p className="dashboard-empty">Nenhuma entidade extraída neste filtro ainda.</p>}</section>
+        </div>
+      </>}
     </>}
   </AppShell>
 }

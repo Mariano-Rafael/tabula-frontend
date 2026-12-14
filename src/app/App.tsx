@@ -14,6 +14,7 @@ import { StyleLab2 } from '../features/stylelab/StyleLab2'
 import { AtendimentosPage } from '../features/atendimentos/AtendimentosPage'
 import { DashboardPage } from '../features/dashboard/DashboardPage'
 import { ProjectNluPage } from '../features/projects/ProjectNluPage'
+import { UsersPage } from '../features/users/UsersPage'
 const EditorPage = lazy(() => import('../features/editor/EditorPage').then(module => ({ default: module.EditorPage })))
 
 function PortfolioRoute() {
@@ -46,6 +47,7 @@ function AppRoutes() {
     <Route path="/flows/:flowId" element={auth.account ? <Suspense fallback={<main className="center-screen" role="status">Carregando editor...</main>}><FlowRoute /></Suspense> : <Navigate to="/login" replace />} />
     <Route path="/atendimentos" element={auth.account ? <AtendimentosPage /> : <Navigate to="/login" replace />} />
     <Route path="/dashboard" element={auth.account ? <DashboardPage /> : <Navigate to="/login" replace />} />
+    <Route path="/usuarios" element={auth.account?.admin ? <UsersPage /> : <Navigate to={auth.account ? '/portfolios' : '/login'} replace />} />
     <Route path="*" element={<Navigate to={auth.account ? '/portfolios' : '/login'} replace />} />
   </Routes>
 }
@@ -53,8 +55,10 @@ function AppRoutes() {
 export function App() {
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false }, mutations: { retry: false } } }))
   const [router] = useState(() => createBrowserRouter([
-    { path: '/style', element: <StyleLab /> },
-    { path: '/style/2', element: <StyleLab2 /> },
+    ...(import.meta.env.DEV ? [
+      { path: '/style', element: <StyleLab /> },
+      { path: '/style/2', element: <StyleLab2 /> },
+    ] : []),
     { path: '*', element: <AuthProvider><AppRoutes /></AuthProvider> },
   ]))
   return <QueryClientProvider client={queryClient}><ConfirmProvider><RouterProvider router={router} /></ConfirmProvider></QueryClientProvider>

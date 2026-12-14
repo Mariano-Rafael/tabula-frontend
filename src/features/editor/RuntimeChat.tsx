@@ -16,6 +16,7 @@ const diagnosticText: Record<string, string> = {
   UNSUPPORTED_NODE_TYPE: 'O runtime ainda não suporta este tipo de nó.',
   UNSUPPORTED_EDGE_RELATION: 'O runtime não executa relações IBM importadas.',
   UNSUPPORTED_OPEN_NODE: 'O runtime ainda não suporta nós abertos.',
+  INVALID_OPEN_NODE: 'Configuração de nó aberto inválida neste nó.',
   UNSUPPORTED_GENERATIVE: 'Respostas generativas ainda não são executadas pelo runtime.',
   UNSUPPORTED_VARIABLES: 'O runtime só aceita as variáveis de contexto suportadas pelo motor.',
   INVALID_VARIABLE: 'Variável inválida neste nó. Use o padrão $nome (apenas letras sem acento, números e _) e remova variáveis em branco.',

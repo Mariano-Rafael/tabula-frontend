@@ -62,8 +62,11 @@ export function AtendimentoFilter({ value, onChange }: { value: AtendimentoFilte
     <div className="atendimento-date-range" aria-label="Filtro por data e hora">
       <label>De (data e hora)<input type="datetime-local" value={value.dateFrom ?? ''} max={value.dateTo ?? undefined} onChange={event => onChange({ ...value, dateFrom: event.target.value || null })} /></label>
       <label>Até (data e hora)<input type="datetime-local" value={value.dateTo ?? ''} min={value.dateFrom ?? undefined} onChange={event => onChange({ ...value, dateTo: event.target.value || null })} /></label>
-      {(value.dateFrom || value.dateTo) && <button type="button" className="text-link atendimento-date-clear" onClick={() => onChange({ ...value, dateFrom: null, dateTo: null })}>Limpar período</button>}
     </div>
+    {(value.portfolioId || value.projectId || value.flowId || value.dateFrom || value.dateTo) && <div className="atendimento-filter-actions">
+      {(value.dateFrom || value.dateTo) && <button type="button" className="text-link atendimento-date-clear" onClick={() => onChange({ ...value, dateFrom: null, dateTo: null })}>Limpar período</button>}
+      <button type="button" className="text-link atendimento-date-clear" onClick={() => onChange(emptyAtendimentoFilter)}>Limpar filtros</button>
+    </div>}
     {value.dateFrom && value.dateTo && Date.parse(value.dateTo) < Date.parse(value.dateFrom) && <p role="alert">A data/hora final deve ser igual ou posterior à inicial.</p>}
     {(portfolios.isPending || (value.portfolioId && projects.isPending) || (value.projectId && flows.isPending)) && <p role="status">Carregando filtros...</p>}
     {(portfolios.isError || projects.isError || flows.isError) && <p role="alert">Não foi possível carregar as opções do filtro. <button type="button" className="text-link" onClick={() => { if (portfolios.isError) void portfolios.refetch(); if (projects.isError) void projects.refetch(); if (flows.isError) void flows.refetch() }}>Tentar novamente</button></p>}

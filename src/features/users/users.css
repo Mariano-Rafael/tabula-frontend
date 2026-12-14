@@ -1,0 +1,43 @@
+.users-workspace { max-width: 1200px; }
+.users-page-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.users-page-heading h1 { margin: 8px 0 4px; font-size: var(--page-title-size); font-weight: 800; }
+.users-page-heading h1 span { color: var(--brand-accent); }
+.users-create-panel { display: grid; gap: 16px; margin-bottom: 20px; }
+.users-create-panel h2 { font-size: 1.15rem; margin: 0; }
+.users-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+.users-form-grid label { display: grid; gap: 6px; font-size: .78rem; font-weight: 700; color: var(--brand-navy); }
+.users-form-grid input { padding: 9px 12px; border: 2px solid var(--brand-ink); border-radius: 12px; background: var(--brand-white); font-size: .86rem; }
+.users-checkbox { display: inline-flex; align-items: center; gap: 8px; font-size: .84rem; font-weight: 700; color: var(--brand-navy); cursor: pointer; }
+.users-form-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.users-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }
+.users-stat { display: grid; gap: 6px; padding: 16px 18px; border: 2px solid var(--brand-ink); border-bottom-width: 3px; border-radius: 18px; background: var(--brand-white); }
+.users-stat span { color: #777188; font-size: .76rem; font-weight: 700; }
+.users-stat strong { font-family: 'Baloo 2', 'Nunito', sans-serif; font-size: 1.9rem; line-height: 1; color: var(--brand-navy); }
+.users-stat-green { border-top: 5px solid var(--brand-green); }
+.users-stat-green strong { color: #087c62; }
+.users-stat-violet { border-top: 5px solid var(--brand-accent); }
+.users-stat-violet strong { color: var(--brand-accent); }
+.users-stat-blue { border-top: 5px solid var(--brand-blue); }
+.users-stat-blue strong { color: var(--brand-blue); }
+.users-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; padding: 14px 18px; }
+.users-search { flex: 1 1 240px; min-height: 40px; padding: 8px 12px; border: 2px solid var(--brand-ink); border-radius: 12px; background: var(--brand-white); font-size: .86rem; }
+.users-filter-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.users-pill { padding: 6px 12px; border: 2px solid var(--brand-ink); border-bottom-width: 3px; border-radius: 999px; background: var(--brand-white); color: var(--brand-navy); font-size: .74rem; font-weight: 800; cursor: pointer; }
+.users-pill-active { background: var(--brand-accent); color: #fff; }
+.users-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.users-card { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; }
+.users-card-inactive { opacity: .72; }
+.users-card-info { display: grid; gap: 4px; min-width: 0; }
+.users-card-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.users-card-title strong { font-size: .95rem; color: var(--brand-navy); }
+.users-card-email { margin: 0; font-size: .82rem; color: #5b556e; }
+.users-card-meta { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 4px; font-size: .74rem; color: #777188; }
+.users-card-meta b { color: var(--brand-navy); font-weight: 700; }
+.users-badge { display: inline-flex; align-items: center; padding: 2px 9px; border-radius: 999px; font-size: .68rem; font-weight: 800; border: 1px solid var(--brand-ink); }
+.users-badge-admin { background: color-mix(in srgb, var(--brand-accent) 16%, white); color: var(--brand-accent); }
+.users-badge-active { background: color-mix(in srgb, var(--brand-green) 18%, white); color: #087c62; }
+.users-badge-inactive { background: color-mix(in srgb, var(--brand-coral) 18%, white); color: #a32d2d; }
+.users-badge-provider { background: color-mix(in srgb, var(--brand-blue) 14%, white); color: var(--brand-navy); }
+.users-badge-self { background: #f3effc; color: var(--brand-navy); }
+.users-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+@media (max-width: 820px) { .users-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

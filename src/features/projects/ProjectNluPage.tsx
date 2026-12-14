@@ -46,6 +46,7 @@ export function ProjectNluPage() {
     try {
       const updated = await saveLibrary(projectId, library.data.etag, next)
       queryClient.setQueryData(queryKey, updated)
+      void queryClient.invalidateQueries({ queryKey: ['project-nlu-names', projectId] })
       setNotice('Biblioteca salva com sucesso.')
       return true
     } catch (cause) {
