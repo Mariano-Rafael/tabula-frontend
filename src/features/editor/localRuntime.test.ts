@@ -100,7 +100,7 @@ describe('localRuntime', () => {
 
   it('avalia validação $variavel == "valor" contra o contexto', () => {
     const nodes = [
-      node('start', { label: 'Início', text: 'Oi', variables: [{ id: 'v', name: 'tipo', value: 'vip', scope: 'context' }] }),
+      node('start', { label: 'Início', text: 'Oi', variables: [{ id: 'v', name: '$tipo', value: 'vip', scope: 'context' }] }),
       node('vip', { label: 'Vip', conditionType: 'validation', conditionValue: '$tipo == "vip"', text: 'Atendimento vip' }),
     ]
     const edges = [edge('start', 'vip')]

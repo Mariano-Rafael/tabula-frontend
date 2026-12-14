@@ -9,6 +9,18 @@ const canvasSchema = z.object({
 }).passthrough()
 const revisionSchema = z.number().int().safe().positive()
 const diagnosticSchema = z.object({ code: z.string(), elementId: z.string().nullable() }).passthrough()
+const optionSchema = z.object({ id: z.string(), label: z.string() }).passthrough()
+const matchedEntitySchema = z.object({ entity: z.string(), value: z.string(), matchedText: z.string() }).passthrough()
+const candidateSchema = z.object({ intent: z.string(), score: z.number() }).passthrough()
+const recognitionSchema = z.object({
+  intent: z.string().nullable(),
+  confidence: z.number().nullable().optional(),
+  entities: z.array(z.string()).default([]),
+  matchedEntities: z.array(matchedEntitySchema).optional(),
+  candidates: z.array(candidateSchema).optional(),
+  provider: z.string().optional(),
+  libraryRevision: z.number().int().nonnegative().optional(),
+}).passthrough()
 const outcomeSchema = z.object({
   revision: revisionSchema,
   state: z.enum(['WAITING', 'FINISHED', 'DIAGNOSTIC']),
@@ -16,6 +28,8 @@ const outcomeSchema = z.object({
   outputs: z.array(z.object({ nodeId: z.string(), text: z.string() }).passthrough()),
   visited: z.array(z.string()),
   diagnostics: z.array(diagnosticSchema),
+  recognition: recognitionSchema.nullable().optional(),
+  options: z.array(optionSchema).optional(),
 })
 const sessionSchema = outcomeSchema.extend({
   id: z.string().min(1),
@@ -66,6 +80,8 @@ const detailSchema = sessionSchema.extend({
 
 export type RuntimeCanvas = z.input<typeof canvasSchema>
 export type RuntimeDiagnostic = z.output<typeof diagnosticSchema>
+export type RuntimeOption = z.output<typeof optionSchema>
+export type RuntimeRecognition = z.output<typeof recognitionSchema>
 export type RuntimeSession = z.output<typeof sessionSchema>
 export type RuntimeSessionDetail = z.output<typeof detailSchema>
 export type RuntimeHistoryItem = z.output<typeof historyItemSchema>

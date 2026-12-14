@@ -107,18 +107,102 @@ export function nodeOptions(node: RuntimeNode): ChatOption[] {
   return outputs.map(output => ({ id: output.id, label: output.name || 'Opção sem nome' }))
 }
 
+function normalizeVarName(name: string): string {
+  const trimmed = name.trim()
+  if (!trimmed.startsWith('$')) return ''
+  const key = trimmed.slice(1)
+  return /^[A-Za-z0-9_]{1,128}$/.test(key) ? key : ''
+}
+
+function isTruthy(value: unknown): boolean {
+  if (value === null || value === undefined) return false
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'number') return Number.isFinite(value) && value !== 0
+  if (typeof value === 'string') return value.length > 0 && value.trim().toLowerCase() !== 'false'
+  return true
+}
+
+function toNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value.trim())
+    if (Number.isFinite(parsed)) return parsed
+  }
+  return null
+}
+
+function toBoolean(value: unknown): boolean | null {
+  if (typeof value === 'boolean') return value
+  if (typeof value === 'string') {
+    const lowered = value.trim().toLowerCase()
+    if (lowered === 'true') return true
+    if (lowered === 'false') return false
+  }
+  return null
+}
+
+function compareNumbers(left: number, right: number, op: string): boolean {
+  if (op === '==') return left === right
+  if (op === '!=') return left !== right
+  if (op === '>') return left > right
+  if (op === '>=') return left >= right
+  if (op === '<') return left < right
+  if (op === '<=') return left <= right
+  return false
+}
+
+function interpolateVariables(text: string, context: Record<string, unknown>): string {
+  if (!text.includes('$')) return text
+  return text.replace(/\$([A-Za-z_][A-Za-z0-9_]{0,127})/g, (full, key: string) => (
+    Object.hasOwn(context, key) ? (context[key] == null ? '' : String(context[key])) : full
+  ))
+}
+
 function evaluateValidation(expression: string, context: Record<string, unknown>): boolean {
   const source = expression.trim()
-  const comparison = source.match(/^\$([A-Za-z0-9_]+)\s*(==|!=)\s*"([^"]*)"$/)
+  const comparison = source.match(/^\$([A-Za-z0-9_]{1,128})\s*(==|!=|>=|<=|>|<)\s*(?:"([^"\\]*)"|'([^'\\]*)'|\$([A-Za-z0-9_]{1,128})|(true|false)|(-?\d+(?:\.\d+)?))$/)
   if (comparison) {
-    const [, name, operator, expected] = comparison
-    const actual = String(context[name] ?? '')
-    return operator === '==' ? actual === expected : actual !== expected
+    const [, lhs, operator, dq, sq, rhsVar, boolLit, numLit] = comparison
+    const left = context[lhs]
+    if (dq !== undefined || sq !== undefined) {
+      if (operator !== '==' && operator !== '!=') return false
+      if (typeof left !== 'string') return false
+      const expected = dq ?? sq
+      return operator === '==' ? left === expected : left !== expected
+    }
+    if (boolLit !== undefined) {
+      if (operator !== '==' && operator !== '!=') return false
+      const lb = toBoolean(left)
+      if (lb === null) return false
+      const rb = boolLit === 'true'
+      return operator === '==' ? lb === rb : lb !== rb
+    }
+    if (numLit !== undefined) {
+      const ln = toNumber(left)
+      if (ln === null) return false
+      return compareNumbers(ln, Number(numLit), operator)
+    }
+    if (rhsVar !== undefined) {
+      const right = context[rhsVar]
+      if (left === undefined || left === null || right === undefined || right === null) return false
+      const ln = toNumber(left)
+      const rn = toNumber(right)
+      if (operator === '==' || operator === '!=') {
+        if (ln !== null && rn !== null) return operator === '==' ? ln === rn : ln !== rn
+        const lb = toBoolean(left)
+        const rb = toBoolean(right)
+        if (lb !== null && rb !== null) return operator === '==' ? lb === rb : lb !== rb
+        const eq = String(left) === String(right)
+        return operator === '==' ? eq : !eq
+      }
+      return ln !== null && rn !== null && compareNumbers(ln, rn, operator)
+    }
+    return false
   }
-  const reference = source.match(/^\$([A-Za-z0-9_]+)$/)
+  const reference = source.match(/^(!)?\$([A-Za-z0-9_]{1,128})$/)
   if (reference) {
-    const value = context[reference[1]]
-    return value === true || value === 'true' || (typeof value === 'string' && value.length > 0)
+    const truthy = isTruthy(context[reference[2]])
+    return reference[1] ? !truthy : truthy
   }
   return false
 }
@@ -148,8 +232,16 @@ function applyContextVariables(node: RuntimeNode, context: Record<string, unknow
   for (const variable of variables) {
     if (!variable || typeof variable !== 'object') continue
     const record = variable as Record<string, unknown>
-    if (record.scope === 'context' && typeof record.name === 'string') {
-      context[record.name] = record.value
+    if (typeof record.name === 'string') {
+      const key = normalizeVarName(record.name)
+      if (!key) continue
+      const rawValue = record.value
+      if (typeof rawValue === 'string') {
+        const ref = rawValue.trim().match(/^\$([A-Za-z0-9_]{1,128})$/)
+        context[key] = ref && Object.hasOwn(context, ref[1]) ? context[ref[1]] : interpolateVariables(rawValue, context)
+      } else {
+        context[key] = rawValue
+      }
     }
   }
 }
@@ -173,7 +265,8 @@ function buildGraph(nodes: RuntimeNode[], edges: RuntimeEdge[]): Graph {
 }
 
 function appendBot(session: Session, node: RuntimeNode, options?: ChatOption[]): Session {
-  const text = nodeResponseText(node)
+  const raw = nodeResponseText(node)
+  const text = raw ? interpolateVariables(raw, session.context) : ''
   if (!text && !(options?.length)) return session
   return {
     ...session,
@@ -213,7 +306,7 @@ export function sendMessage(session: Session, nodes: RuntimeNode[], edges: Runti
   const graph = buildGraph(nodes, edges)
   const input = text.trim()
   if (!input) return session
-  const next: Session = { ...session, messages: [...session.messages, { id: crypto.randomUUID(), role: 'user', text: input }] }
+  const next: Session = { ...session, context: { ...session.context, input }, messages: [...session.messages, { id: crypto.randomUUID(), role: 'user', text: input }] }
 
   // 1. If we are at an options node, a typed label selects that option.
   if (next.currentNodeId) {

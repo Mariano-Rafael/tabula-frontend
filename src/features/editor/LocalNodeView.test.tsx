@@ -65,4 +65,13 @@ describe('nós locais', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Excluir Escolha' }))
     expect(actions.remove).toHaveBeenCalledWith('node')
   })
+
+  it('deixa a condição em branco quando o nó sem condição vem diretamente de um nó de opções', () => {
+    const baseActions = { editing: false, remove: vi.fn(), renameOutput: vi.fn(), addOutput: vi.fn(), setWait: vi.fn() }
+    const props = { id: 'child', type: 'text', data: { label: 'Destino' }, selected: false, dragging: false, selectable: true, deletable: true, draggable: true, isConnectable: true, zIndex: 0, positionAbsoluteX: 0, positionAbsoluteY: 0 } satisfies NodeProps
+    const view = render(<NodeActions.Provider value={baseActions}><LocalNodeView {...props} /></NodeActions.Provider>)
+    expect(screen.getByText('Sem condição específica')).toBeInTheDocument()
+    view.rerender(<NodeActions.Provider value={{ ...baseActions, optionTargetIds: new Set(['child']) }}><LocalNodeView {...props} /></NodeActions.Provider>)
+    expect(screen.queryByText('Sem condição específica')).not.toBeInTheDocument()
+  })
 })

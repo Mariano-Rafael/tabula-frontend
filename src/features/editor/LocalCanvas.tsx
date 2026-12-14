@@ -36,22 +36,27 @@ type LocalEdge = Edge
 const defaultOutputId = '__tabula_default_output__'
 const conditionColors = { intent: '#4d7cff', entity: '#00c896', validation: '#a855f7', boolean: '#ffb020' }
 const conditionSymbols = { intent: '#', entity: '@', validation: '$', boolean: '' }
-export const NodeActions = createContext<{ editing: boolean; remove: (id: string) => void; renameOutput: (id: string, outputId: string, name: string) => void; addOutput: (id: string) => void; setWait: (id: string, wait: boolean) => void } | null>(null)
+export const NodeActions = createContext<{ editing: boolean; remove: (id: string) => void; renameOutput: (id: string, outputId: string, name: string) => void; addOutput: (id: string) => void; setWait: (id: string, wait: boolean) => void; optionTargetIds?: Set<string> } | null>(null)
 function conditionType(data: LocalData): 'intent' | 'entity' | 'validation' | 'boolean' {
   return data.conditionType === 'entity' || data.conditionType === 'validation' || data.conditionType === 'boolean' ? data.conditionType : 'intent'
 }
-function entryConditionText(data: LocalData) {
+function entryConditionText(data: LocalData, fromOptions = false) {
   const value = textValue(data.conditionValue).trim()
-  if (value) return conditionType(data) === 'boolean' ? value : `${conditionSymbols[conditionType(data)]} ${value}`
+  if (value) {
+    const kind = conditionType(data)
+    if (kind === 'boolean') return value
+    if (kind === 'validation') return value.startsWith('$') || value.startsWith('!$') ? value : `$${value}`
+    return `${conditionSymbols[kind]} ${value}`
+  }
   const original = data.original && typeof data.original === 'object' && !Array.isArray(data.original) ? data.original as Record<string, unknown> : null
   const raw = textValue(data.conditions ?? data.condition ?? original?.conditions).trim()
   if (raw && raw !== 'true') return raw
-  return data.isOpen === true ? 'Qualquer mensagem' : 'Sem condição específica'
+  if (data.isOpen === true) return 'Qualquer mensagem'
+  return fromOptions ? '' : 'Sem condição específica'
 }
 function nodeColor(data: LocalData) { return data.isOpen === true ? '#ff495c' : conditionColors[conditionType(data)] }
 function textValue(value: unknown) { return typeof value === 'string' ? value : '' }
 function colorValue(value: unknown, fallback: string) { return typeof value === 'string' && /^#[\da-f]{6}$/i.test(value) ? value : fallback }
-function variableScope(value: string): 'context' | 'node' { return value === 'context' ? 'context' : 'node' }
 
 export function LocalNodeView({ id, data, type }: NodeProps<LocalNode>) {
   const update = useUpdateNodeInternals()
@@ -61,7 +66,7 @@ export function LocalNodeView({ id, data, type }: NodeProps<LocalNode>) {
   const label = type === 'ibmDialog' ? 'Dialog' : type === 'group' ? 'Grupo' : type === 'question' ? 'Pergunta' : type === 'text' || type === 'generative' || type === 'options' ? visualLabels[type === 'generative' ? 'text' : type] : 'Nó desconhecido'
   const generative = data.generative ?? type === 'generative'
   const response = data.text ?? (type === 'ibmDialog' ? dialogValues(data.original).texts.map(item => item.text).join('\n') : '')
-  const entryCondition = entryConditionText(data)
+  const entryCondition = entryConditionText(data, actions.optionTargetIds?.has(id) === true)
   const waits = nodeWaitsForInput({ type, data })
   const canSetWait = type === 'text' || type === 'generative' || type === 'question'
   const knownWaitValue = data.waitForUserInput === undefined || typeof data.waitForUserInput === 'boolean'
@@ -70,7 +75,7 @@ export function LocalNodeView({ id, data, type }: NodeProps<LocalNode>) {
       {(canSetWait || type === 'options') && <button type="button" className="local-node-wait-toggle nodrag nopan" aria-label={`Aguardar resposta em ${data.label || label}`} aria-pressed={waits} disabled={!actions.editing || !canSetWait || !knownWaitValue} title={type === 'options' ? 'Nós de opções aguardam a escolha do usuário.' : !knownWaitValue ? 'Comportamento não reconhecido; valor preservado.' : waits ? 'Aguardando resposta do usuário' : 'Ativar espera por resposta'} onClick={event => { event.stopPropagation(); actions.setWait(id, !waits) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg></button>}
       {(type === 'text' || type === 'question') && !generative && <span className="local-node-text-icon" role="img" aria-label="Texto padrão" title="Texto padrão"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" /><path d="M8 9h8M8 13h5" /></svg></span>}{data.isOpen === true && <span title="Nó aberto: aceita entrada sem corresponder à condição">Aberto</span>}{generative && <b className="local-node-generative" title="Resposta Generativa">✦</b>}{type === 'options' && <b title="Opções">⊞</b>}</div><strong className="diagram-node-title">{data.label || label}</strong>
       {actions.editing && <button className="local-node-delete nodrag" type="button" aria-label={`Excluir ${data.label || label}`} onClick={event => { event.stopPropagation(); actions.remove(id) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M9 6V4h6v2m-9 0 1 14h10l1-14M10 10v6m4-6v6" /></svg></button>}</div>
-    <div className="local-node-condition" aria-label={`Condição de entrada: ${entryCondition}`}><strong>{entryCondition}</strong></div>
+    <div className="local-node-condition" aria-label={entryCondition ? `Condição de entrada: ${entryCondition}` : 'Sem condição de entrada'}>{entryCondition ? <strong>{entryCondition}</strong> : null}</div>
     <div className="local-node-ports">
       <div className="local-node-input"><Handle type="target" position={Position.Left} style={{ background: colorValue(data.inputColor, nodeColor(data)) }} /><span>{textValue(data.inputLabel) || 'Entrada'}</span></div>
       {type !== 'options' && <div className="local-node-outputs">{(data.outputs?.length ? data.outputs : [{ id: defaultOutputId, name: 'Continuar' }]).map(output => <div className="local-output" key={output.id}><span>{output.name || 'Saída sem nome'}</span><Handle type="source" position={Position.Right} id={output.id} style={{ background: colorValue(data.outputColor, nodeColor(data)) }} /></div>)}</div>}
@@ -381,6 +386,31 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
     setDirty(true)
   }
   const nodeById = new Map(nodes.map(node => [node.id, node]))
+  const globalVarTokens = Object.keys(contextVariables ?? {})
+    .map(key => key.trim().replace(/^\$/, ''))
+    .filter(Boolean)
+    .map(key => `$${key}`)
+  const optionTargetIds = new Set(edges.filter(edge => edge.data?.isFallback !== true && nodeById.get(edge.source)?.type === 'options').map(edge => edge.target))
+  const selectedEdgeObj = selectedEdge ? edges.find(edge => edge.id === selectedEdge) ?? null : null
+  function toggleEdgeFallback(edgeId: string, enabled: boolean) {
+    const target = edges.find(edge => edge.id === edgeId)
+    if (!editing || !target) return
+    setEdges(previous => previous.map(edge => {
+      if (edge.id === edgeId) {
+        const nextData = { ...(edge.data ?? {}) }
+        if (enabled) nextData.isFallback = true
+        else delete nextData.isFallback
+        return { ...edge, ...(Object.keys(nextData).length ? { data: nextData } : { data: undefined }) }
+      }
+      if (enabled && edge.source === target.source && edge.data?.isFallback === true) {
+        const nextData = { ...edge.data }
+        delete nextData.isFallback
+        return { ...edge, ...(Object.keys(nextData).length ? { data: nextData } : { data: undefined }) }
+      }
+      return edge
+    }))
+    setDirty(true)
+  }
   const savedRevision = initialized.current?.revision
   const runtimeReady = !!(managed && projectId && source && initialized.current && typeof savedRevision === 'number' && Number.isSafeInteger(savedRevision) && savedRevision > 0 && !dirty && !busy && !chatBusy && !conflict && !query.isPending && !query.isError)
   const renderedEdges = edges.map(edge => {
@@ -397,6 +427,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
         {conflict && <Button variant="outline" disabled={busy} onClick={() => void reload()}>Descartar alterações e recarregar</Button>}
         <NodeActions.Provider value={{
           editing,
+          optionTargetIds,
           setWait: (id, wait) => {
             const node = nodes.find(item => item.id === id)
             if (!editing || !node || (node.type !== 'text' && node.type !== 'generative' && node.type !== 'question') || (node.data.waitForUserInput !== undefined && typeof node.data.waitForUserInput !== 'boolean')) return
@@ -438,7 +469,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
             ? <RuntimeChat projectId={projectId ?? null} flowId={flowId} versionId={source} versionRevision={initialized.current?.revision ?? null} canvas={(initialized.current?.document ?? null) as RuntimeCanvas | null} ready={runtimeReady} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPendingChange={setChatBusy} />
             : <LocalChat nodes={nodes} edges={edges} initialContext={contextVariables} flowId={flowId} versionId={source} versionRevision={null} canvasDirty={dirty} ready={!!query.data} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPersistencePending={setChatBusy} />}</div>
           {resourcePanel && <CanvasResources key={resourcePanel} panel={resourcePanel} variables={contextVariables ?? {}} modules={modules.map(module => ({ id: module.id, label: module.data.label || 'Módulo' }))} editing={editing} onClose={() => setResourcePanel(null)} onVariablesChange={next => { if (!editing) return; setContextVariables(next); setDirty(true) }} onSelectModule={id => { setResourcePanel(null); setSelected(id); setSelectedIds(new Set([id])) }} />}
-          {(selectedNode || selectedEdge) && <aside ref={inspectorRef} className="canvas-inspector node-inspector" aria-label="Detalhes do nó" onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) } }}><div className="inspector-heading"><h3>{selectedEdge ? 'Conexão selecionada' : 'Editar nó'}</h3><button type="button" className="inspector-close" aria-label="Fechar detalhes do nó" onClick={() => { setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) }}>×</button></div>{selectedEdge ? <><Button disabled={!editing} variant="outline" onClick={async () => { const id = selectedEdge; if (!await confirm('Remover esta conexão?')) return; const state = current.current; if (!state.editing || state.selectedEdge !== id || state.flowId !== flowId || state.source !== source) return; setEdges(previous => previous.filter(edge => edge.id !== id)); setSelectedEdge(null); setSelectedEdgeIds(new Set()); setDirty(true) }}>Remover conexão</Button></> : selectedNode && <>
+          {(selectedNode || selectedEdge) && <aside ref={inspectorRef} className="canvas-inspector node-inspector" aria-label="Detalhes do nó" onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) } }}><div className="inspector-heading"><h3>{selectedEdge ? 'Conexão selecionada' : 'Editar nó'}</h3><button type="button" className="inspector-close" aria-label="Fechar detalhes do nó" onClick={() => { setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) }}>×</button></div>{selectedEdge ? <>{selectedEdgeObj && <><label className="canvas-checkbox"><input type="checkbox" disabled={!editing} checked={selectedEdgeObj.data?.isFallback === true} onChange={event => toggleEdgeFallback(selectedEdgeObj.id, event.target.checked)} /> Conexão de fallback</label><p className="inspector-note">Usada quando nenhuma outra saída do nó de origem corresponder (máximo 1 por nó).</p></>}<Button disabled={!editing} variant="outline" onClick={async () => { const id = selectedEdge; if (!await confirm('Remover esta conexão?')) return; const state = current.current; if (!state.editing || state.selectedEdge !== id || state.flowId !== flowId || state.source !== source) return; setEdges(previous => previous.filter(edge => edge.id !== id)); setSelectedEdge(null); setSelectedEdgeIds(new Set()); setDirty(true) }}>Remover conexão</Button></> : selectedNode && <>
             {selectedNode.type !== 'group' && <><label>Condição de entrada<select disabled={!editing} value={conditionType(selectedNode.data)} onChange={event => {
               const value = event.target.value
               if (value === 'boolean') updateData({ conditionType: value, conditionValue: textValue(selectedNode.data.conditionValue) === 'false' ? 'false' : 'true' })
@@ -446,7 +477,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
             }}><option value="intent"># Intenção</option><option value="entity">@ Entidade</option><option value="validation">$ Validação</option><option value="boolean">Booleano</option></select></label>
             {conditionType(selectedNode.data) === 'boolean'
               ? <label>Valor booleano<select disabled={!editing} value={textValue(selectedNode.data.conditionValue)} onChange={event => updateData({ conditionValue: event.target.value })}><option value="">Selecione</option><option value="true">true</option><option value="false">false</option></select></label>
-              : <label>{conditionType(selectedNode.data) === 'entity' ? 'Nome da entidade' : conditionType(selectedNode.data) === 'validation' ? 'Expressão' : 'Nome da intenção'}<input disabled={!editing} value={textValue(selectedNode.data.conditionValue)} onChange={event => updateData({ conditionValue: event.target.value })} /></label>}
+              : <label>{conditionType(selectedNode.data) === 'entity' ? 'Nome da entidade' : conditionType(selectedNode.data) === 'validation' ? 'Expressão ($variável)' : 'Nome da intenção'}<input disabled={!editing} placeholder={conditionType(selectedNode.data) === 'validation' ? '$cliente == "ativo"' : undefined} value={textValue(selectedNode.data.conditionValue)} onChange={event => updateData({ conditionType: conditionType(selectedNode.data), conditionValue: event.target.value })} /></label>}
             <label className="canvas-checkbox"><input type="checkbox" disabled={!editing} checked={selectedNode.data.isOpen === true} onChange={event => updateData({ isOpen: event.target.checked })} /> Nó aberto</label>
             <label className="canvas-checkbox"><input type="checkbox" disabled={!editing} checked={selectedNode.data.isStart === true} onChange={event => updateData({ isStart: event.target.checked })} /> Nó de início</label>
             </>}
@@ -457,11 +488,11 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
             <label>Cor da saída<span className="node-color-field"><input aria-label="Cor da saída" type="color" disabled={!editing} value={colorValue(selectedNode.data.outputColor, nodeColor(selectedNode.data))} onChange={event => updateData({ outputColor: event.target.value })} /><span aria-hidden="true">{colorValue(selectedNode.data.outputColor, nodeColor(selectedNode.data))}</span></span></label>
             <label>Nome da entrada<input disabled={!editing} value={textValue(selectedNode.data.inputLabel)} placeholder="Entrada" onChange={event => updateData({ inputLabel: event.target.value })} /></label></>}
             {(selectedNode.type === 'text' || selectedNode.type === 'options' || selectedNode.type === 'generative') && <label>Tipo de resposta<select disabled={!editing} value={(selectedNode.data.generative ?? selectedNode.type === 'generative') ? 'generative' : 'standard'} onChange={event => updateData({ generative: event.target.value === 'generative' })}><option value="standard">Padrão</option><option value="generative">Resposta Generativa</option></select></label>}
-            {selectedNode.type !== 'group' && (selectedNode.type !== 'ibmDialog' || ibmTexts.length === 1 || selectedNode.data.text !== undefined) && <label>Resposta<textarea disabled={!editing} value={selectedNode.data.text ?? ibmTexts[0]?.text ?? ''} onChange={event => updateData({ text: event.target.value })} /></label>}
+            {selectedNode.type !== 'group' && (selectedNode.type !== 'ibmDialog' || ibmTexts.length === 1 || selectedNode.data.text !== undefined) && <><label>Resposta<textarea disabled={!editing} placeholder="Ex.: Olá $cliente" value={selectedNode.data.text ?? ibmTexts[0]?.text ?? ''} onChange={event => updateData({ text: event.target.value })} /></label>{globalVarTokens.length > 0 && <p className="inspector-note">Variáveis disponíveis: {globalVarTokens.join(', ')}</p>}</>}
             {selectedNode.type !== 'group' && (selectedNode.type !== 'ibmDialog' || ibmTexts.length === 1 || selectedNode.data.text !== undefined) && <SentimentScore text={selectedNode.data.text ?? ibmTexts[0]?.text ?? ''} disabled={!editing} />}
             {selectedNode.type === 'ibmDialog' && ibmTexts.length !== 1 && selectedNode.data.text === undefined && <p className="inspector-note">Este formato de resposta IBM não pode ser editado neste painel; o conteúdo existente será preservado.</p>}
             {selectedNode.type !== 'group' && <><h4>Saídas</h4>{outputs.map((output, index) => <div key={output.id}><label>Saída {index + 1}<input disabled={!editing} value={output.name} onChange={event => updateData({ outputs: outputs.map(item => item.id === output.id ? { ...item, name: event.target.value } : item) })} /></label>{selectedNode.type === 'options' && <label>Resposta da opção {index + 1}<textarea disabled={!editing} value={textValue(output.response)} onChange={event => updateData({ outputs: outputs.map(item => item.id === output.id ? { ...item, response: event.target.value } : item) })} /></label>}<Button disabled={!editing} variant="outline" onClick={async () => { if (edges.some(edge => edge.source === selectedNode.id && edge.sourceHandle === output.id) && !await confirm('Remover esta saída e suas conexões?')) return; setEdges(previous => previous.filter(edge => edge.source !== selectedNode.id || edge.sourceHandle !== output.id)); updateData({ outputs: outputs.filter(item => item.id !== output.id) }) }}>Remover saída</Button></div>)}<Button disabled={!editing} variant="outline" onClick={() => updateData({ outputs: [...outputs, { id: crypto.randomUUID(), name: '' }] })}>Adicionar saída</Button></>}
-            {selectedNode.type !== 'group' && (selectedNode.data.variables === undefined || Array.isArray(selectedNode.data.variables)) && <details><summary>Variáveis do nó e contexto</summary>{variables.map((item, index) => <div key={item.id}><label>Nome da variável {index + 1}<input disabled={!editing} value={item.name} onChange={event => updateData({ variables: variables.map(v => v.id === item.id ? { ...v, name: event.target.value } : v) })} /></label><label>Valor<input disabled={!editing} value={item.value} onChange={event => updateData({ variables: variables.map(v => v.id === item.id ? { ...v, value: event.target.value } : v) })} /></label><label>Escopo<select disabled={!editing} value={item.scope} onChange={event => updateData({ variables: variables.map(v => v.id === item.id ? { ...v, scope: variableScope(event.target.value) } : v) })}><option value="node">Nó</option><option value="context">Contexto</option></select></label><Button disabled={!editing} variant="outline" onClick={() => updateData({ variables: variables.filter(v => v.id !== item.id) })}>Remover variável</Button></div>)}<Button disabled={!editing} variant="outline" onClick={() => updateData({ variables: [...variables, { id: crypto.randomUUID(), name: '', value: '', scope: 'node' }] })}>Adicionar variável</Button></details>}
+            {selectedNode.type !== 'group' && (selectedNode.data.variables === undefined || Array.isArray(selectedNode.data.variables)) && <details open={variables.length > 0}><summary>Variáveis globais{variables.length > 0 ? ` (${variables.length})` : ''}</summary><p className="inspector-note">Acesse sempre com <code>$</code> (ex.: <code>$cliente</code>). Use <code>$input</code> no valor para capturar a mensagem do usuário.</p>{globalVarTokens.length > 0 && <datalist id="tabula-global-vars">{globalVarTokens.map(token => <option key={token} value={token} />)}</datalist>}{variables.map((item, index) => <div key={item.id}><label>Nome da variável {index + 1}<input disabled={!editing} list={globalVarTokens.length > 0 ? 'tabula-global-vars' : undefined} placeholder="$cliente" value={item.name} onChange={event => updateData({ variables: variables.map(v => v.id === item.id ? { ...v, name: event.target.value, scope: 'context' as const } : v) })} /></label>{!/^\$[A-Za-z0-9_]{1,128}$/.test(item.name.trim()) && <p className="inspector-note" role="alert">Use o padrão <code>$nome</code> (apenas letras sem acento, números e <code>_</code>).</p>}<label>Valor<input disabled={!editing} placeholder="José ou $input" value={item.value} onChange={event => updateData({ variables: variables.map(v => v.id === item.id ? { ...v, value: event.target.value, scope: 'context' as const } : v) })} /></label><Button disabled={!editing} variant="outline" onClick={() => updateData({ variables: variables.filter(v => v.id !== item.id) })}>Remover variável</Button></div>)}<Button disabled={!editing} variant="outline" onClick={() => updateData({ variables: [...variables, { id: crypto.randomUUID(), name: '$', value: '', scope: 'context' as const }] })}>Adicionar variável</Button></details>}
           </>}</aside>}
         </div></NodeActions.Provider>
       </>}
