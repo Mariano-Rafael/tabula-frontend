@@ -18,6 +18,7 @@ const diagnosticText: Record<string, string> = {
   UNSUPPORTED_OPEN_NODE: 'O runtime ainda não suporta nós abertos.',
   INVALID_OPEN_NODE: 'Configuração de nó aberto inválida neste nó.',
   UNSUPPORTED_GENERATIVE: 'Respostas generativas ainda não são executadas pelo runtime.',
+  INVALID_GENERATIVE: 'Configuração de resposta generativa inválida neste nó.',
   UNSUPPORTED_VARIABLES: 'O runtime só aceita as variáveis de contexto suportadas pelo motor.',
   INVALID_VARIABLE: 'Variável inválida neste nó. Use o padrão $nome (apenas letras sem acento, números e _) e remova variáveis em branco.',
   DUPLICATE_VARIABLE: 'Há variáveis duplicadas neste nó.',
