@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { request } from '../../shared/api/client'
 import type { Flow, Page, Portfolio, Project } from '../../shared/api/types'
 import { listRuntimeEvents, listRuntimeSessions, type RuntimeHistoryItem, type RuntimeSessionSummary } from '../editor/runtimeClient'
@@ -98,6 +98,8 @@ async function mapLimited<T, R>(items: T[], work: (item: T) => Promise<R>): Prom
 export function useSimulationOverview(filter: AtendimentoFilterValue) {
   return useQuery({
     queryKey: ['local-test-overview', filter.portfolioId, filter.projectId],
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
     queryFn: async ({ signal }): Promise<SimulationOverview> => {
       const portfolios = await listAll<Portfolio>('/portfolios?includeArchived=true', signal)
       const selectedPortfolios = filter.portfolioId ? portfolios.filter(item => item.id === filter.portfolioId) : portfolios
@@ -263,6 +265,8 @@ export function useRuntimeAnalytics(projectIds: string[], filter: AtendimentoFil
         topEntities,
       }
     },
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
   })
 }
 
