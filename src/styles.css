@@ -713,3 +713,15 @@ textarea { resize: vertical; }
 .canvas-workspace[data-theme="dark"] .runtime-recognition-intent { background: #1e2a4a; color: #93b4ff; }
 .canvas-workspace[data-theme="dark"] .runtime-recognition-none { background: #3b2608; color: #fcd34d; }
 .canvas-workspace[data-theme="dark"] .runtime-recognition-entity { background: #0f3329; color: #6ee7b7; }
+.react-flow__node.runtime-node-visited .local-node { border-color: #00c896; box-shadow: 0 0 0 3px color-mix(in srgb, #00c896 28%, transparent); }
+.react-flow__node.runtime-node-active .local-node { border-color: #00c896; box-shadow: 0 0 0 4px color-mix(in srgb, #00c896 42%, transparent), 0 10px 26px color-mix(in srgb, #00c896 32%, transparent); animation: runtime-node-pulse 1.6s ease-in-out infinite; }
+@keyframes runtime-node-pulse { 0%, 100% { box-shadow: 0 0 0 4px color-mix(in srgb, #00c896 42%, transparent), 0 10px 26px color-mix(in srgb, #00c896 30%, transparent); } 50% { box-shadow: 0 0 0 7px color-mix(in srgb, #00c896 22%, transparent), 0 10px 26px color-mix(in srgb, #00c896 42%, transparent); } }
+.runtime-vars-toggle { display: inline-grid; place-items: center; width: 28px; height: 28px; border: 1px solid var(--cv-border-input); border-radius: 7px; background: var(--cv-surface); color: var(--cv-text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem; font-weight: 800; cursor: pointer; }
+.runtime-vars-toggle.is-active, .runtime-vars-toggle:hover { border-color: var(--brand-accent); background: color-mix(in srgb, var(--brand-accent) 14%, var(--cv-surface)); color: var(--brand-accent); }
+.runtime-live-vars { max-height: 140px; overflow-y: auto; padding: 8px 12px; border-bottom: 1px solid var(--cv-border); background: var(--cv-surface-2); font-size: .72rem; }
+.runtime-live-vars-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; color: var(--cv-muted); font-size: .66rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.runtime-live-vars-empty { margin: 0; color: var(--cv-muted); }
+.runtime-live-vars dl { display: grid; gap: 4px; margin: 0; }
+.runtime-live-vars dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 3px 6px; border-radius: 5px; background: var(--cv-surface); }
+.runtime-live-vars dt { color: var(--brand-accent); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; }
+.runtime-live-vars dd { margin: 0; color: var(--cv-text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; text-align: right; }

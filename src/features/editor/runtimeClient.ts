@@ -30,6 +30,7 @@ const outcomeSchema = z.object({
   diagnostics: z.array(diagnosticSchema),
   recognition: recognitionSchema.nullable().optional(),
   options: z.array(optionSchema).optional(),
+  context: z.record(z.string(), z.unknown()).optional(),
 })
 const sessionSchema = outcomeSchema.extend({
   id: z.string().min(1),

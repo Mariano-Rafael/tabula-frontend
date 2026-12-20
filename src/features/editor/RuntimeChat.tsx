@@ -71,7 +71,13 @@ function RecognitionMeta({ recognition }: { recognition: RuntimeRecognition }) {
   </div>
 }
 
-export function RuntimeChat({ projectId, flowId, versionId, versionRevision, canvas, ready, onPendingChange, showButton = true }: {
+export interface RuntimeTrace {
+  currentNodeId: string | null
+  visitedNodeIds: string[]
+  context: Record<string, unknown>
+}
+
+export function RuntimeChat({ projectId, flowId, versionId, versionRevision, canvas, ready, onPendingChange, onTraceChange, showButton = true }: {
   projectId: string | null
   flowId: string
   versionId: string | null
@@ -79,10 +85,13 @@ export function RuntimeChat({ projectId, flowId, versionId, versionRevision, can
   canvas: RuntimeCanvas | null
   ready: boolean
   onPendingChange: (pending: boolean) => void
+  onTraceChange?: (trace: RuntimeTrace | null) => void
   showButton?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [showVars, setShowVars] = useState(false)
   const [session, setSession] = useState<RuntimeSession | null>(null)
+  const [visitedPath, setVisitedPath] = useState<string[]>([])
   const [messages, setMessages] = useState<Bubble[]>([])
   const [input, setInput] = useState('')
   const [pendingText, setPendingText] = useState<string | null>(null)
@@ -95,7 +104,22 @@ export function RuntimeChat({ projectId, flowId, versionId, versionRevision, can
   const busyRef = useRef(false)
   const onPendingChangeRef = useRef(onPendingChange)
   onPendingChangeRef.current = onPendingChange
+  const onTraceChangeRef = useRef(onTraceChange)
+  onTraceChangeRef.current = onTraceChange
   useBeforeUnload(event => { if (pending.current || busyRef.current) { event.preventDefault(); event.returnValue = '' } })
+
+  useEffect(() => {
+    if (!open || !session) {
+      onTraceChangeRef.current?.(null)
+      return
+    }
+    onTraceChangeRef.current?.({
+      currentNodeId: visitedPath.at(-1) ?? null,
+      visitedNodeIds: visitedPath,
+      context: session.context ?? {},
+    })
+  }, [open, session, visitedPath])
+  useEffect(() => () => { onTraceChangeRef.current?.(null) }, [])
 
   useEffect(() => { if (open && (session ? session.state === 'WAITING' && session.sessionStatus === 'OPEN' : ready) && !busy) inputRef.current?.focus() }, [open, session, ready, busy])
   useEffect(() => { const element = scrollRef.current; if (element) element.scrollTop = element.scrollHeight }, [messages, pendingText, error])
@@ -149,6 +173,7 @@ export function RuntimeChat({ projectId, flowId, versionId, versionRevision, can
       text: initialText,
       apply: opened => {
         setSession(opened)
+        setVisitedPath(opened.visited)
         setMessages([{ id: `open:${opened.revision}:user`, role: 'user', text: initialText }, ...outputBubbles(opened, `open:${opened.revision}`)])
       },
     })
@@ -161,11 +186,14 @@ export function RuntimeChat({ projectId, flowId, versionId, versionRevision, can
       const { data } = await getRuntimeSession(session.id)
       setSession(data)
       const reconstructed: Bubble[] = []
+      const reconstructedVisited: string[] = []
       for (const event of data.history) {
         if (event.text !== null) reconstructed.push({ id: `runtime:${event.revision}:user`, role: 'user', text: event.text, recognition: event.recognition ?? null })
         reconstructed.push(...event.outputs.map((output, index) => ({ id: `runtime:${event.revision}:bot:${index}:${output.nodeId}`, role: 'bot' as const, text: output.text, nodeId: output.nodeId })))
+        reconstructedVisited.push(...event.visited)
       }
       setMessages(reconstructed)
+      setVisitedPath(reconstructedVisited)
       setDiagnostics(data.diagnostics)
       if (pending.current?.kind === 'turn') {
         const wasCommitted = data.history.some(event => event.revision === (pending.current?.baseRevision ?? 0) + 1 && event.text === pending.current?.text)
@@ -175,7 +203,7 @@ export function RuntimeChat({ projectId, flowId, versionId, versionRevision, can
       } else if (pending.current?.kind === 'close') {
         if (data.sessionStatus === 'CLOSED') {
           pending.current = null
-          setSession(null); setMessages([]); setDiagnostics([]); setPendingText(null); setError(null)
+          setSession(null); setVisitedPath([]); setMessages([]); setDiagnostics([]); setPendingText(null); setError(null)
           return
         }
         else if (data.revision !== pending.current.baseRevision) pending.current = null
@@ -200,7 +228,7 @@ export function RuntimeChat({ projectId, flowId, versionId, versionRevision, can
     catch (cause) { setError(cause instanceof Error ? cause.message : 'Mensagem inválida.'); return }
     setPendingText(text)
     if (explicitText === undefined) setInput('')
-    void run({ kind: 'turn', intent, text, baseRevision: session.revision, apply: updated => { setSession(updated); setMessages(previous => [...previous, { id: `turn:${updated.revision}:user`, role: 'user', text, recognition: updated.recognition ?? null }, ...outputBubbles(updated, `turn:${updated.revision}`)]) } })
+    void run({ kind: 'turn', intent, text, baseRevision: session.revision, apply: updated => { setSession(updated); setVisitedPath(previous => [...previous, ...updated.visited]); setMessages(previous => [...previous, { id: `turn:${updated.revision}:user`, role: 'user', text, recognition: updated.recognition ?? null }, ...outputBubbles(updated, `turn:${updated.revision}`)]) } })
   }
 
   function closeSession() {
@@ -214,6 +242,7 @@ export function RuntimeChat({ projectId, flowId, versionId, versionRevision, can
       baseRevision: session.revision,
       apply: () => {
         setSession(null)
+        setVisitedPath([])
         setMessages([])
         setInput('')
         setDiagnostics([])
@@ -234,7 +263,11 @@ export function RuntimeChat({ projectId, flowId, versionId, versionRevision, can
       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.4 8.6 8.6 0 0 1-3.8-.9L3 20l1-5.6a8.4 8.4 0 1 1 17-2.9Z" /><path d="M8 10h8M8 13h5" /></svg><span className="local-chat-fab-label">Testar</span>
     </button>}
     {open && <section className="local-chat-panel runtime-chat-panel" aria-label="Teste de runtime local">
-      <header className="local-chat-header"><div><span className="local-chat-title">Runtime local</span><span className="local-chat-subtitle">Sessão persistida no backend · versão {versionId?.slice(0, 8) ?? 'indisponível'}</span></div><div className="local-chat-actions">{session?.sessionStatus === 'OPEN' && <Button type="button" variant="outline" className="local-chat-btn" disabled={busy || !!pending.current} onClick={closeSession}>Encerrar</Button>}<button type="button" className="local-chat-close" aria-label="Fechar teste do fluxo" onClick={() => setOpen(false)}>×</button></div></header>
+      <header className="local-chat-header"><div><span className="local-chat-title">Runtime local</span><span className="local-chat-subtitle">Sessão persistida no backend · versão {versionId?.slice(0, 8) ?? 'indisponível'}</span></div><div className="local-chat-actions">{session && <button type="button" className={`runtime-vars-toggle${showVars ? ' is-active' : ''}`} aria-pressed={showVars} title="Ver variáveis ao vivo" onClick={() => setShowVars(prev => !prev)}>$</button>}{session?.sessionStatus === 'OPEN' && <Button type="button" variant="outline" className="local-chat-btn" disabled={busy || !!pending.current} onClick={closeSession}>Encerrar</Button>}<button type="button" className="local-chat-close" aria-label="Fechar teste do fluxo" onClick={() => setOpen(false)}>×</button></div></header>
+      {showVars && session && <div className="runtime-live-vars" aria-label="Variáveis ao vivo">
+        <div className="runtime-live-vars-head"><span>Variáveis de contexto</span><span>{Object.keys(session.context ?? {}).length}</span></div>
+        {Object.keys(session.context ?? {}).length === 0 ? <p className="runtime-live-vars-empty">Nenhuma variável definida nesta sessão.</p> : <dl>{Object.entries(session.context ?? {}).map(([key, val]) => <div key={key}><dt>${key.replace(/^\$/, '')}</dt><dd>{typeof val === 'string' ? val || '""' : JSON.stringify(val)}</dd></div>)}</dl>}
+      </div>}
       {nluNotice}
       {session?.state === 'FINISHED' && <p className="runtime-chat-status">O fluxo chegou ao fim. Encerre a sessão para finalizar o atendimento.</p>}
       {(diagnostics.length > 0 || error) && <div className="runtime-chat-error" role="alert">{error ?? diagnosticsText(diagnostics, canvas)}{pending.current?.kind === 'turn' || pending.current?.kind === 'close' ? <Button type="button" variant="outline" className="local-chat-btn" disabled={busy} onClick={() => void reconcile()}>Consultar estado</Button> : null}{canRetry && <Button type="button" className="local-chat-btn" onClick={() => { if (pending.current) void run(pending.current) }}>Reenviar mesma solicitação</Button>}{session && !waiting && session.sessionStatus === 'OPEN' && !busy && !pending.current && <Button type="button" variant="outline" className="local-chat-btn" onClick={closeSession}>Encerrar sessão</Button>}</div>}

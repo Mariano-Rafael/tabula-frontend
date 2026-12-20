@@ -22,7 +22,7 @@ import { useOutsideInspector } from './useOutsideInspector'
 import { useDeleteNode } from './useDeleteNode'
 import { useCanvasTheme } from './useCanvasTheme'
 import { LocalChat } from './LocalChat'
-import { RuntimeChat } from './RuntimeChat'
+import { RuntimeChat, type RuntimeTrace } from './RuntimeChat'
 import { nodeWaitsForInput } from './localRuntime'
 import type { RuntimeCanvas } from './runtimeClient'
 
@@ -52,7 +52,7 @@ function entryConditionText(data: LocalData, fromOptions = false, isFallbackNode
   if (value) {
     const kind = conditionType(data)
     if (kind === 'boolean') return value
-    if (kind === 'validation') return value.startsWith('$') || value.startsWith('!$') ? value : `$${value}`
+    if (kind === 'validation') return /[#@$()&|!]/.test(value) ? value : `$${value}`
     return `${conditionSymbols[kind]} ${value}`
   }
   const original = data.original && typeof data.original === 'object' && !Array.isArray(data.original) ? data.original as Record<string, unknown> : null
@@ -168,6 +168,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   const [searchQuery, setSearchQuery] = useState('')
   const [searchIndex, setSearchIndex] = useState(0)
   const [validatorOpen, setValidatorOpen] = useState(false)
+  const [runtimeTrace, setRuntimeTrace] = useState<RuntimeTrace | null>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const exportCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
@@ -649,10 +650,20 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
       window.setTimeout(() => { void flowInstance.fitView({ padding: 0.18, duration: 300 }) }, 30)
     }
   }
+  const visitedNodeSet = useMemo(() => new Set(runtimeTrace?.visitedNodeIds ?? []), [runtimeTrace])
+  const traversedEdgePairs = useMemo(() => {
+    const pairs = new Set<string>()
+    const path = runtimeTrace?.visitedNodeIds ?? []
+    for (let i = 1; i < path.length; i++) {
+      pairs.add(`${path[i - 1]}->${path[i]}`)
+    }
+    return pairs
+  }, [runtimeTrace])
   const renderedEdges = edges.map(edge => {
     const source = nodeById.get(edge.source)
-    const color = source ? nodeColor(source.data, source.type) : edge.data?.color ?? '#4d7cff'
-    return { ...edge, data: { ...edge.data, color }, selected: selectedEdgeIds.has(edge.id) || edge.id === selectedEdge, ...(!edge.type || edge.type === 'default' ? { type: 'canvas' } : {}) }
+    const traversed = traversedEdgePairs.has(`${edge.source}->${edge.target}`)
+    const color = traversed ? '#00c896' : source ? nodeColor(source.data, source.type) : edge.data?.color ?? '#4d7cff'
+    return { ...edge, animated: traversed, data: { ...edge.data, color }, selected: selectedEdgeIds.has(edge.id) || edge.id === selectedEdge, ...(!edge.type || edge.type === 'default' ? { type: 'canvas' } : {}) }
   })
   return <>
     {!canEdit && <p className="notice" role="status">Edição indisponível: o fluxo ou projeto pode estar arquivado, ou sua conta não possui permissão de edição.</p>}
@@ -758,8 +769,11 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
               </div>}
             </li>)}</ul>}
           </div>}
-          <ReactFlow colorMode={theme} onInit={setFlowInstance} nodes={nodes.map(node => ({ ...node, selected: selectedIds.has(node.id) || node.id === selected }))} edges={renderedEdges} nodeTypes={localTypes} edgeTypes={canvasEdgeTypes} onNodesChange={changeNodes} onEdgesChange={changeEdges} onConnect={connect} onNodeClick={(event, node) => { setResourcePanel(null); setSearchOpen(false); if (!event.shiftKey && !event.ctrlKey && !event.metaKey) { setSelected(currentSelected => currentSelected === node.id ? null : node.id); setSelectedIds(new Set([node.id])); setSelectedEdge(null); setSelectedEdgeIds(new Set()) } else { setSelected(null); setSelectedEdge(null) } if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true }) }} onEdgeClick={(_, edge) => { setResourcePanel(null); setSearchOpen(false); setSelected(null); setSelectedIds(new Set()); setSelectedEdge(edge.id); setSelectedEdgeIds(new Set([edge.id])) }} onPaneClick={() => { setResourcePanel(null); setSearchOpen(false); setValidatorOpen(false); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); canvasRef.current?.focus({ preventScroll: true }) }} selectionOnDrag panOnDrag={[1, 2]} nodesDraggable={editing} nodesConnectable={editing} elementsSelectable deleteKeyCode={null} defaultViewport={query.data.document.viewport} minZoom={0.01} maxZoom={100} onMoveEnd={(_, next) => { if (!exportingRef.current && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) setViewport(next) }}><Background color={theme === 'dark' ? '#29292e' : '#c7ccd6'} gap={16} size={1} /><Controls /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'group' ? '#7c4dff' : nodeColor(node.data, node.type)} maskColor={theme === 'dark' ? 'rgba(9, 9, 11, 0.65)' : 'rgba(22, 40, 77, 0.08)'} /><AlignmentLines horizontal={lines.horizontal} vertical={lines.vertical} /></ReactFlow>{managed
-            ? <RuntimeChat projectId={projectId ?? null} flowId={flowId} versionId={source} versionRevision={initialized.current?.revision ?? null} canvas={(initialized.current?.document ?? null) as RuntimeCanvas | null} ready={runtimeReady} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPendingChange={setChatBusy} />
+          <ReactFlow colorMode={theme} onInit={setFlowInstance} nodes={nodes.map(node => {
+            const traceClass = runtimeTrace?.currentNodeId === node.id ? 'runtime-node-active' : visitedNodeSet.has(node.id) ? 'runtime-node-visited' : ''
+            return { ...node, className: [node.className, traceClass].filter(Boolean).join(' ') || undefined, selected: selectedIds.has(node.id) || node.id === selected }
+          })} edges={renderedEdges} nodeTypes={localTypes} edgeTypes={canvasEdgeTypes} onNodesChange={changeNodes} onEdgesChange={changeEdges} onConnect={connect} onNodeClick={(event, node) => { setResourcePanel(null); setSearchOpen(false); if (!event.shiftKey && !event.ctrlKey && !event.metaKey) { setSelected(currentSelected => currentSelected === node.id ? null : node.id); setSelectedIds(new Set([node.id])); setSelectedEdge(null); setSelectedEdgeIds(new Set()) } else { setSelected(null); setSelectedEdge(null) } if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true }) }} onEdgeClick={(_, edge) => { setResourcePanel(null); setSearchOpen(false); setSelected(null); setSelectedIds(new Set()); setSelectedEdge(edge.id); setSelectedEdgeIds(new Set([edge.id])) }} onPaneClick={() => { setResourcePanel(null); setSearchOpen(false); setValidatorOpen(false); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); canvasRef.current?.focus({ preventScroll: true }) }} selectionOnDrag panOnDrag={[1, 2]} nodesDraggable={editing} nodesConnectable={editing} elementsSelectable deleteKeyCode={null} defaultViewport={query.data.document.viewport} minZoom={0.01} maxZoom={100} onMoveEnd={(_, next) => { if (!exportingRef.current && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) setViewport(next) }}><Background color={theme === 'dark' ? '#29292e' : '#c7ccd6'} gap={16} size={1} /><Controls /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'group' ? '#7c4dff' : nodeColor(node.data, node.type)} maskColor={theme === 'dark' ? 'rgba(9, 9, 11, 0.65)' : 'rgba(22, 40, 77, 0.08)'} /><AlignmentLines horizontal={lines.horizontal} vertical={lines.vertical} /></ReactFlow>{managed
+            ? <RuntimeChat projectId={projectId ?? null} flowId={flowId} versionId={source} versionRevision={initialized.current?.revision ?? null} canvas={(initialized.current?.document ?? null) as RuntimeCanvas | null} ready={runtimeReady} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPendingChange={setChatBusy} onTraceChange={setRuntimeTrace} />
             : <LocalChat nodes={nodes} edges={edges} initialContext={contextVariables} flowId={flowId} versionId={source} versionRevision={null} canvasDirty={dirty} ready={!!query.data} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPersistencePending={setChatBusy} />}</div>
           <CanvasResources open={resourcePanel !== null} panel={activeResourcePanel} variables={contextVariables ?? {}} modules={modules.map(module => ({ id: module.id, label: module.data.label || 'Módulo' }))} templates={templates} selectedCount={selectedIds.size} totalNodesCount={nodes.length} editing={editing} onClose={() => setResourcePanel(null)} onVariablesChange={next => { if (!editing) return; recordHistory('edit'); setContextVariables(next); setDirty(true) }} onSelectModule={id => { setResourcePanel(null); setSelected(id); setSelectedIds(new Set([id])) }} onCreateTemplate={handleCreateTemplate} onInsertTemplate={handleInsertTemplate} onDeleteTemplate={handleDeleteTemplate} />
           <aside ref={inspectorOpen ? inspectorRef : undefined} className={`canvas-inspector node-inspector${inspectorOpen ? ' is-open' : ''}`} aria-label="Detalhes do nó" aria-hidden={!inspectorOpen || undefined} onKeyDown={event => { if (inspectorOpen && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) } }}><div className="inspector-heading"><h3>{inspectorEdge ? 'Conexão selecionada' : 'Editar nó'}</h3><button type="button" className="inspector-close" aria-label="Fechar detalhes do nó" tabIndex={inspectorOpen ? 0 : -1} onClick={() => { setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) }}>×</button></div>{inspectorEdge ? <>{inspectorEdgeObj && <><label className="canvas-checkbox"><input type="checkbox" disabled={!editing} checked={inspectorEdgeObj.data?.isFallback === true} onChange={event => toggleEdgeFallback(inspectorEdgeObj.id, event.target.checked)} /> Conexão de fallback</label><p className="inspector-note">Usada quando nenhuma outra saída do nó de origem corresponder (máximo 1 por nó).</p></>}<Button disabled={!editing} variant="outline" onClick={async () => { const id = inspectorEdge; if (!await confirm('Remover esta conexão?')) return; const state = current.current; if (!state.editing || state.selectedEdge !== id || state.flowId !== flowId || state.source !== source) return; recordHistory('discrete'); setEdges(previous => previous.filter(edge => edge.id !== id)); setSelectedEdge(null); setSelectedEdgeIds(new Set()); setDirty(true) }}>Remover conexão</Button></> : inspectorNode && <>
@@ -772,7 +786,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
             }}><option value="intent"># Intenção</option><option value="entity">@ Entidade</option><option value="validation">$ Validação</option><option value="boolean">Booleano</option></select></label>
             {conditionType(inspectorNode.data) === 'boolean'
               ? <label>Valor booleano<select disabled={!editing} value={textValue(inspectorNode.data.conditionValue)} onChange={event => updateData({ conditionValue: event.target.value })}><option value="">Selecione</option><option value="true">true</option><option value="false">false</option></select></label>
-              : <><label>{conditionType(inspectorNode.data) === 'entity' ? 'Nome da entidade' : conditionType(inspectorNode.data) === 'validation' ? 'Expressão ($variável)' : 'Nome da intenção'}<input disabled={!editing} list={conditionType(inspectorNode.data) === 'intent' && (nluQuery.data?.intents.length ?? 0) > 0 ? 'tabula-nlu-intents' : conditionType(inspectorNode.data) === 'entity' && (nluQuery.data?.entities.length ?? 0) > 0 ? 'tabula-nlu-entities' : undefined} placeholder={conditionType(inspectorNode.data) === 'validation' ? '$cliente == "ativo"' : undefined} value={textValue(inspectorNode.data.conditionValue)} onChange={event => updateData({ conditionType: conditionType(inspectorNode.data), conditionValue: event.target.value })} /></label>
+              : <><label>{conditionType(inspectorNode.data) === 'entity' ? 'Nome da entidade' : conditionType(inspectorNode.data) === 'validation' ? 'Expressão ($variável / composta)' : 'Nome da intenção'}<input disabled={!editing} list={conditionType(inspectorNode.data) === 'intent' && (nluQuery.data?.intents.length ?? 0) > 0 ? 'tabula-nlu-intents' : conditionType(inspectorNode.data) === 'entity' && (nluQuery.data?.entities.length ?? 0) > 0 ? 'tabula-nlu-entities' : undefined} placeholder={conditionType(inspectorNode.data) === 'validation' ? 'Ex.: $cliente == "ativo" ou #segunda_via && $tentativas < 3' : undefined} value={textValue(inspectorNode.data.conditionValue)} onChange={event => updateData({ conditionType: conditionType(inspectorNode.data), conditionValue: event.target.value })} /></label>
                 {nluQuery.data && nluQuery.data.intents.length > 0 && <datalist id="tabula-nlu-intents">{nluQuery.data.intents.map(name => <option key={name} value={name} />)}</datalist>}
                 {nluQuery.data && nluQuery.data.entities.length > 0 && <datalist id="tabula-nlu-entities">{nluQuery.data.entities.map(name => <option key={name} value={name} />)}</datalist>}
                 {nluQuery.data && conditionType(inspectorNode.data) === 'intent' && textValue(inspectorNode.data.conditionValue).trim() && !nluQuery.data.intents.includes(textValue(inspectorNode.data.conditionValue).trim()) && <p className="inspector-note" role="alert">Intenção &ldquo;{textValue(inspectorNode.data.conditionValue).trim()}&rdquo; não encontrada na biblioteca NLU do projeto.</p>}
