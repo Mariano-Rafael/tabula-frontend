@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { addEdge, applyEdgeChanges, applyNodeChanges, Background, Controls, getViewportForBounds, Handle, MiniMap, Position, ReactFlow, useUpdateNodeInternals, type Connection, type Edge, type EdgeChange, type Node, type NodeChange, type NodeProps, type ReactFlowInstance, type Viewport } from '@xyflow/react'
 import { toPng } from 'html-to-image'
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { useBeforeUnload } from 'react-router'
 import { z } from 'zod'
 import { ApiError, errorMessage, request } from '../../shared/api/client'
@@ -12,6 +12,8 @@ import { CanvasResources } from './CanvasResources'
 import { canvasEdgeTypes } from './CanvasEdge'
 import { copySelection, pasteSelection } from './canvasClipboard'
 import { alignNodes } from './alignment'
+import { computeAutoLayout } from './autoLayout'
+import { validateFlow } from './flowValidator'
 import { AlignmentLines } from './AlignmentLines'
 import { dialogValues } from './DialogNodeEditor'
 import type { VisualNodeType } from './contracts'
@@ -160,6 +162,11 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   const [error, setError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchIndex, setSearchIndex] = useState(0)
+  const [validatorOpen, setValidatorOpen] = useState(false)
+  const searchInputRef = useRef<HTMLInputElement>(null)
   const exportCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
   const initialized = useRef<typeof query.data>(undefined)
@@ -245,11 +252,24 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   }, [expanded])
   useBeforeUnload(useCallback(event => { if (dirty) { event.preventDefault(); event.returnValue = '' } }, [dirty]))
   useEffect(() => {
+    if (searchOpen) {
+      setSearchIndex(0)
+      searchInputRef.current?.focus({ preventScroll: true })
+    }
+  }, [searchOpen])
+  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!editing || !query.data || !(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      if (!query.data || event.altKey || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      const key = event.key.toLowerCase()
+      if ((event.ctrlKey || event.metaKey) && !event.shiftKey && key === 'k') {
+        event.preventDefault()
+        setValidatorOpen(false)
+        setSearchOpen(prev => { if (!prev) setSearchQuery(''); return !prev })
+        return
+      }
+      if (!editing || !(event.ctrlKey || event.metaKey)) return
       const target = event.target
       if (target instanceof Element && target.closest('input:not([type="file"]):not([type="checkbox"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable]:not([contenteditable="false"])')) return
-      const key = event.key.toLowerCase()
       if (key === 'z' && !event.shiftKey) {
         event.preventDefault()
         undo()
@@ -546,6 +566,58 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   }
   const savedRevision = initialized.current?.revision
   const runtimeReady = !!(managed && projectId && source && initialized.current && typeof savedRevision === 'number' && Number.isSafeInteger(savedRevision) && savedRevision > 0 && !dirty && !busy && !chatBusy && !conflict && !query.isPending && !query.isError)
+  const validationIssues = useMemo(() => validateFlow({
+    nodes,
+    edges,
+    contextVariables,
+    nluIntents: nluQuery.data?.intents,
+    nluEntities: nluQuery.data?.entities,
+  }), [nodes, edges, contextVariables, nluQuery.data])
+  const searchResults = useMemo(() => {
+    const q = searchQuery.trim().toLocaleLowerCase('pt-BR')
+    const searchable = nodes.filter(node => node.type !== 'group')
+    if (!q) return searchable.slice(0, 12)
+    return searchable.filter(node => {
+      const varsText = Array.isArray(node.data.variables)
+        ? node.data.variables.map(v => `${v.name} ${v.value}`).join(' ')
+        : ''
+      const outputsText = (node.data.outputs ?? []).map(o => `${o.name} ${textValue(o.response)}`).join(' ')
+      const haystack = [
+        node.data.label ?? '',
+        node.data.text ?? '',
+        entryConditionText(node.data),
+        varsText,
+        outputsText,
+      ].join(' ').toLocaleLowerCase('pt-BR')
+      return haystack.includes(q)
+    }).slice(0, 20)
+  }, [nodes, searchQuery])
+  function focusNode(nodeId: string) {
+    const target = nodeById.get(nodeId)
+    if (!target) return
+    const parent = target.parentId ? nodeById.get(target.parentId) : undefined
+    const absX = target.position.x + (parent ? parent.position.x : 0)
+    const absY = target.position.y + (parent ? parent.position.y : 0)
+    if (flowInstance) {
+      void flowInstance.setCenter(absX + 136, absY + 90, { zoom: Math.max(viewport.zoom, 0.9), duration: 280 })
+    }
+    setResourcePanel(null)
+    setSelectedEdge(null)
+    setSelectedEdgeIds(new Set())
+    setSelected(nodeId)
+    setSelectedIds(new Set([nodeId]))
+    setSearchOpen(false)
+  }
+  function autoOrganize() {
+    if (!editing || nodes.length === 0) return
+    recordHistory('discrete')
+    const organized = computeAutoLayout(nodes, edges)
+    setNodes(organized)
+    setDirty(true)
+    if (flowInstance) {
+      window.setTimeout(() => { void flowInstance.fitView({ padding: 0.18, duration: 300 }) }, 30)
+    }
+  }
   const renderedEdges = edges.map(edge => {
     const source = nodeById.get(edge.source)
     const color = source ? nodeColor(source.data, source.type) : edge.data?.color ?? '#4d7cff'
@@ -604,7 +676,58 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
           const outputNames = type === 'options' ? ['Opção 1', 'Opção 2', 'Opção 3'] : ['Saída']
           setNodes(previous => [...previous, { id: crypto.randomUUID(), type, position: { x: 100 + (index % 5) * 260, y: 100 + Math.floor(index / 5) * 180 }, data: { label, text: '', outputs: outputNames.map(name => ({ id: crypto.randomUUID(), name })), variables: [] } }]); setResourcePanel(null); setDirty(true)
         }} />
-          <div ref={canvasRef} className="flow-canvas" aria-label="Canvas do diagrama" tabIndex={0} onPointerDown={event => { if (event.target instanceof Element && event.target.classList.contains('react-flow__pane')) canvasRef.current?.focus({ preventScroll: true }) }} onMouseMove={event => { mousePosition.current = { x: event.clientX, y: event.clientY } }}><ReactFlow colorMode={theme} onInit={setFlowInstance} nodes={nodes.map(node => ({ ...node, selected: selectedIds.has(node.id) || node.id === selected }))} edges={renderedEdges} nodeTypes={localTypes} edgeTypes={canvasEdgeTypes} onNodesChange={changeNodes} onEdgesChange={changeEdges} onConnect={connect} onNodeClick={(event, node) => { setResourcePanel(null); if (!event.shiftKey && !event.ctrlKey && !event.metaKey) { setSelected(currentSelected => currentSelected === node.id ? null : node.id); setSelectedIds(new Set([node.id])); setSelectedEdge(null); setSelectedEdgeIds(new Set()) } else { setSelected(null); setSelectedEdge(null) } if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true }) }} onEdgeClick={(_, edge) => { setResourcePanel(null); setSelected(null); setSelectedIds(new Set()); setSelectedEdge(edge.id); setSelectedEdgeIds(new Set([edge.id])) }} onPaneClick={() => { setResourcePanel(null); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); canvasRef.current?.focus({ preventScroll: true }) }} selectionOnDrag panOnDrag={[1, 2]} nodesDraggable={editing} nodesConnectable={editing} elementsSelectable deleteKeyCode={null} defaultViewport={query.data.document.viewport} minZoom={0.01} maxZoom={100} onMoveEnd={(_, next) => { if (!exportingRef.current && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) setViewport(next) }}><Background color={theme === 'dark' ? '#29292e' : '#c7ccd6'} gap={16} size={1} /><Controls /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'group' ? '#7c4dff' : nodeColor(node.data, node.type)} maskColor={theme === 'dark' ? 'rgba(9, 9, 11, 0.65)' : 'rgba(22, 40, 77, 0.08)'} /><AlignmentLines horizontal={lines.horizontal} vertical={lines.vertical} /></ReactFlow>{managed
+          <div ref={canvasRef} className="flow-canvas" aria-label="Canvas do diagrama" tabIndex={0} onPointerDown={event => { if (event.target instanceof Element && event.target.classList.contains('react-flow__pane')) canvasRef.current?.focus({ preventScroll: true }) }} onMouseMove={event => { mousePosition.current = { x: event.clientX, y: event.clientY } }}><div className="canvas-floating-tools" role="toolbar" aria-label="Ferramentas do canvas">
+            <button type="button" className="canvas-tool-btn" title="Buscar nó (Ctrl+K)" onClick={() => { setValidatorOpen(false); setSearchQuery(''); setSearchOpen(prev => !prev) }}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+              <span>Buscar</span>
+              <kbd>Ctrl+K</kbd>
+            </button>
+            <button type="button" className="canvas-tool-btn" disabled={!editing || nodes.length === 0} title="Auto-organizar layout do fluxo" onClick={autoOrganize}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"><rect x="3" y="4" width="6" height="6" rx="1.5" /><rect x="15" y="4" width="6" height="6" rx="1.5" /><rect x="15" y="14" width="6" height="6" rx="1.5" /><path d="M9 7h6M12 7v10h3" /></svg>
+              <span>Organizar</span>
+            </button>
+            <button type="button" className={`canvas-tool-btn${validatorOpen ? ' is-active' : ''}`} aria-expanded={validatorOpen} title="Validar fluxo" onClick={() => { setSearchOpen(false); setValidatorOpen(prev => !prev) }}>
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M9 12.75 11.25 15 15 9.75" /><circle cx="12" cy="12" r="9" /></svg>
+              <span>Validar</span>
+              <span className={`canvas-tool-badge ${validationIssues.length === 0 ? 'is-ok' : validationIssues.some(i => i.severity === 'error') ? 'is-error' : 'is-warn'}`}>{validationIssues.length}</span>
+            </button>
+          </div>
+          {searchOpen && <div className="canvas-quick-search" role="dialog" aria-label="Busca rápida de nós">
+            <div className="quick-search-input-row">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+              <input ref={searchInputRef} type="search" placeholder="Buscar nó por título, resposta, #intenção ou $variável..." value={searchQuery} onChange={event => { setSearchQuery(event.target.value); setSearchIndex(0) }} onKeyDown={event => {
+                if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setSearchOpen(false) }
+                else if (event.key === 'ArrowDown') { event.preventDefault(); setSearchIndex(prev => searchResults.length ? (prev + 1) % searchResults.length : 0) }
+                else if (event.key === 'ArrowUp') { event.preventDefault(); setSearchIndex(prev => searchResults.length ? (prev - 1 + searchResults.length) % searchResults.length : 0) }
+                else if (event.key === 'Enter' && searchResults[searchIndex]) { event.preventDefault(); focusNode(searchResults[searchIndex].id) }
+              }} />
+              <button type="button" className="inspector-close" aria-label="Fechar busca rápida" onClick={() => setSearchOpen(false)}>×</button>
+            </div>
+            <ul className="quick-search-list" role="listbox" aria-label="Resultados da busca">
+              {searchResults.length === 0 ? <li className="quick-search-empty">Nenhum nó encontrado para &ldquo;{searchQuery}&rdquo;.</li> : searchResults.map((node, index) => <li key={node.id}>
+                <button type="button" role="option" aria-selected={index === searchIndex} className={index === searchIndex ? 'is-selected' : undefined} onMouseEnter={() => setSearchIndex(index)} onClick={() => focusNode(node.id)}>
+                  <strong>{node.data.label || 'Nó sem título'}</strong>
+                  <span>{entryConditionText(node.data)}{node.data.text ? ` · ${node.data.text.slice(0, 60)}` : ''}</span>
+                </button>
+              </li>)}
+            </ul>
+          </div>}
+          {validatorOpen && <div className="canvas-validator-panel" role="region" aria-label="Validação do fluxo">
+            <div className="canvas-validator-head">
+              <strong>Validação do fluxo ({validationIssues.length})</strong>
+              <button type="button" className="inspector-close" aria-label="Fechar validação" onClick={() => setValidatorOpen(false)}>×</button>
+            </div>
+            {validationIssues.length === 0 ? <p className="canvas-validator-ok">Tudo certo! Nenhum alerta encontrado neste fluxo.</p> : <ul className="canvas-validator-list">{validationIssues.map(issue => <li key={issue.id}>
+              {issue.nodeId ? <button type="button" className="canvas-validator-item" onClick={() => { focusNode(issue.nodeId!); setValidatorOpen(false) }}>
+                <span className={`validator-dot is-${issue.severity}`} aria-hidden="true" />
+                <div><strong>{issue.nodeLabel}</strong><p>{issue.message}</p></div>
+              </button> : <div className="canvas-validator-item is-static">
+                <span className={`validator-dot is-${issue.severity}`} aria-hidden="true" />
+                <div><strong>Fluxo</strong><p>{issue.message}</p></div>
+              </div>}
+            </li>)}</ul>}
+          </div>}
+          <ReactFlow colorMode={theme} onInit={setFlowInstance} nodes={nodes.map(node => ({ ...node, selected: selectedIds.has(node.id) || node.id === selected }))} edges={renderedEdges} nodeTypes={localTypes} edgeTypes={canvasEdgeTypes} onNodesChange={changeNodes} onEdgesChange={changeEdges} onConnect={connect} onNodeClick={(event, node) => { setResourcePanel(null); setSearchOpen(false); if (!event.shiftKey && !event.ctrlKey && !event.metaKey) { setSelected(currentSelected => currentSelected === node.id ? null : node.id); setSelectedIds(new Set([node.id])); setSelectedEdge(null); setSelectedEdgeIds(new Set()) } else { setSelected(null); setSelectedEdge(null) } if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true }) }} onEdgeClick={(_, edge) => { setResourcePanel(null); setSearchOpen(false); setSelected(null); setSelectedIds(new Set()); setSelectedEdge(edge.id); setSelectedEdgeIds(new Set([edge.id])) }} onPaneClick={() => { setResourcePanel(null); setSearchOpen(false); setValidatorOpen(false); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); canvasRef.current?.focus({ preventScroll: true }) }} selectionOnDrag panOnDrag={[1, 2]} nodesDraggable={editing} nodesConnectable={editing} elementsSelectable deleteKeyCode={null} defaultViewport={query.data.document.viewport} minZoom={0.01} maxZoom={100} onMoveEnd={(_, next) => { if (!exportingRef.current && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) setViewport(next) }}><Background color={theme === 'dark' ? '#29292e' : '#c7ccd6'} gap={16} size={1} /><Controls /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'group' ? '#7c4dff' : nodeColor(node.data, node.type)} maskColor={theme === 'dark' ? 'rgba(9, 9, 11, 0.65)' : 'rgba(22, 40, 77, 0.08)'} /><AlignmentLines horizontal={lines.horizontal} vertical={lines.vertical} /></ReactFlow>{managed
             ? <RuntimeChat projectId={projectId ?? null} flowId={flowId} versionId={source} versionRevision={initialized.current?.revision ?? null} canvas={(initialized.current?.document ?? null) as RuntimeCanvas | null} ready={runtimeReady} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPendingChange={setChatBusy} />
             : <LocalChat nodes={nodes} edges={edges} initialContext={contextVariables} flowId={flowId} versionId={source} versionRevision={null} canvasDirty={dirty} ready={!!query.data} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPersistencePending={setChatBusy} />}</div>
           <CanvasResources open={resourcePanel !== null} panel={activeResourcePanel} variables={contextVariables ?? {}} modules={modules.map(module => ({ id: module.id, label: module.data.label || 'Módulo' }))} editing={editing} onClose={() => setResourcePanel(null)} onVariablesChange={next => { if (!editing) return; recordHistory('edit'); setContextVariables(next); setDirty(true) }} onSelectModule={id => { setResourcePanel(null); setSelected(id); setSelectedIds(new Set([id])) }} />
