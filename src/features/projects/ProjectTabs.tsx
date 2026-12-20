@@ -6,5 +6,6 @@ export function ProjectTabs({ projectId }: { projectId: string }) {
     <NavLink end to={base}>Fluxos</NavLink>
     <NavLink to={`${base}/nlu`}>Intenções e entidades</NavLink>
     <NavLink to={`${base}/ai-settings`}>IA e NLU</NavLink>
+    <NavLink to={`${base}/knowledge`}>Conhecimento</NavLink>
   </nav>
 }

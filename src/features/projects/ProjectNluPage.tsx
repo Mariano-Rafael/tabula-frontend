@@ -163,7 +163,7 @@ export function ProjectNluPage() {
   const headingError = isPortfolioScope ? portfolio.isError : project.isError
   const headingErrorCause = isPortfolioScope ? portfolio.error : project.error
   const refetchHeading = () => { if (isPortfolioScope) void portfolio.refetch(); else void project.refetch() }
-  return <AppShell workspaceClassName={`portfolios-workspace ${isPortfolioScope ? 'accent-project' : 'accent-flow'}`} footer={<CatalogFooter />}>
+  return <AppShell workspaceClassName="portfolios-workspace accent-portfolio" footer={<CatalogFooter />}>
     {isPortfolioScope
       ? <Link className="back-link" to="/portfolios">← Portfólios</Link>
       : project.data && <Link className="back-link" to={`/portfolios/${encodeURIComponent(project.data.portfolioId)}`}>← Projetos</Link>}
@@ -171,7 +171,7 @@ export function ProjectNluPage() {
       <div className="section-heading portfolios-heading"><div><p className="eyebrow">BIBLIOTECA DO PROJETO</p><h1>{(isPortfolioScope ? portfolio.data!.name : project.data!.name)}<span>.</span></h1><p className="muted">Cadastre intenções, entidades e exemplos compartilhados pelos fluxos deste projeto.</p></div></div>
       {isPortfolioScope ? <PortfolioTabs portfolioId={routePortfolioId} /> : <ProjectTabs projectId={projectId} />}
       {isPortfolioScope && portfolioProjects.data && portfolioProjects.data.length > 0 && <div className="portfolio-project-bar">
-        <label>Projeto<select aria-label="Selecionar projeto" value={projectId} onChange={event => { setSelectedProjectId(event.target.value); resetForm(); setTestResult(null); setTestError(null); setNotice(null); setError(null) }}>{portfolioProjects.data.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <select aria-label="Selecionar projeto" value={projectId} onChange={event => { setSelectedProjectId(event.target.value); resetForm(); setTestResult(null); setTestError(null); setNotice(null); setError(null) }}>{portfolioProjects.data.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
       </div>}
       {isPortfolioScope && portfolioProjects.isPending ? <p role="status">Carregando projetos...</p> : isPortfolioScope && portfolioProjects.data?.length === 0 ? <div className="panel"><p className="muted">Crie um projeto na aba <strong>Projetos</strong> para configurar intenções e entidades.</p></div> : (permission.isPending || portfolio.isPending || project.isPending || library.isPending) ? <p role="status">Carregando biblioteca...</p> : permission.isError || portfolio.isError || project.isError || library.isError || !project.data || !portfolio.data || !library.data ? <div className="panel"><p role="alert">Não foi possível carregar a biblioteca ou verificar sua permissão.</p><Button variant="outline" onClick={() => { if (permission.isError) void permission.refetch(); if (portfolio.isError) void portfolio.refetch(); if (project.isError) void project.refetch(); if (library.isError) void library.refetch() }}>Tentar novamente</Button></div> : <>
         {!canEdit && !busy && !needsReload && <p className="notice">Visualização somente leitura: você não pode editar este projeto ou ele está arquivado.</p>}

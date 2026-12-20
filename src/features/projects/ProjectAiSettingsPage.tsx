@@ -131,7 +131,7 @@ export function ProjectAiSettingsPage() {
   const headingErrorCause = isPortfolioScope ? portfolio.error : project.error
   const refetchHeading = () => { if (isPortfolioScope) void portfolio.refetch(); else void project.refetch() }
 
-  return <AppShell workspaceClassName={`portfolios-workspace ${isPortfolioScope ? 'accent-project' : 'accent-flow'}`} footer={<CatalogFooter />}>
+  return <AppShell workspaceClassName="portfolios-workspace accent-portfolio" footer={<CatalogFooter />}>
     {isPortfolioScope
       ? <Link className="back-link" to="/portfolios">← Portfólios</Link>
       : project.data && <Link className="back-link" to={`/portfolios/${encodeURIComponent(project.data.portfolioId)}`}>← Projetos</Link>}
@@ -139,7 +139,7 @@ export function ProjectAiSettingsPage() {
       <div className="section-heading portfolios-heading"><div><p className="eyebrow">CONFIGURAÇÕES DE IA E NLU</p><h1>{(isPortfolioScope ? portfolio.data!.name : project.data!.name)}<span>.</span></h1><p className="muted">Defina o tom de voz global das respostas generativas e o limiar de confiança da NLU para todos os fluxos deste projeto.</p></div></div>
       {isPortfolioScope ? <PortfolioTabs portfolioId={routePortfolioId} /> : <ProjectTabs projectId={projectId} />}
       {isPortfolioScope && portfolioProjects.data && portfolioProjects.data.length > 0 && <div className="portfolio-project-bar">
-        <label>Projeto<select aria-label="Selecionar projeto" value={projectId} onChange={event => { setSelectedProjectId(event.target.value); setNotice(null); setError(null) }}>{portfolioProjects.data.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <select aria-label="Selecionar projeto" value={projectId} onChange={event => { setSelectedProjectId(event.target.value); setNotice(null); setError(null) }}>{portfolioProjects.data.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
       </div>}
       {isPortfolioScope && portfolioProjects.isPending ? <p role="status">Carregando projetos...</p> : isPortfolioScope && portfolioProjects.data?.length === 0 ? <div className="panel"><p className="muted">Crie um projeto na aba <strong>Projetos</strong> para configurar IA e NLU.</p></div> : (permission.isPending || portfolio.isPending || project.isPending || settingsQuery.isPending) ? <p role="status">Carregando configurações...</p> : permission.isError || portfolio.isError || project.isError || settingsQuery.isError || !project.data || !portfolio.data ? <div className="panel"><p role="alert">Não foi possível carregar as configurações do projeto.</p><Button variant="outline" onClick={() => { if (settingsQuery.isError) void settingsQuery.refetch(); if (permission.isError) void permission.refetch(); if (portfolio.isError) void portfolio.refetch(); if (project.isError) void project.refetch() }}>Tentar novamente</Button></div> : <>
         {!canEdit && !busy && <p className="notice">Visualização somente leitura: você não pode editar este projeto ou ele está arquivado.</p>}
