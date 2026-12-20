@@ -2,7 +2,7 @@ import { ApiError, request } from '../../shared/api/client'
 
 export interface Point { x: number; y: number }
 export interface Viewport extends Point { zoom: number }
-export type VisualNodeType = 'text' | 'generative' | 'options' | 'webhook'
+export type VisualNodeType = 'text' | 'generative' | 'options' | 'webhook' | 'agent'
 export interface LayoutNode {
   id: string
   position: Point

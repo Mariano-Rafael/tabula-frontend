@@ -160,6 +160,33 @@ export function validateFlow(params: {
         }
       }
     }
+    if (node.type === 'agent') {
+      const ag = node.data?.agent && typeof node.data.agent === 'object' && !Array.isArray(node.data.agent)
+        ? node.data.agent as { objective?: unknown; greeting?: unknown; captureVars?: unknown }
+        : null
+      const obj = typeof ag?.objective === 'string' ? ag.objective.trim() : ''
+      if (!obj) {
+        issues.push({
+          id: `agent-objective-${node.id}`,
+          severity: 'error',
+          nodeId: node.id,
+          nodeLabel: label,
+          message: 'Agente IA sem objetivo/instrução configurado.',
+        })
+      }
+      checkText(ag?.objective)
+      checkText(ag?.greeting)
+      if (Array.isArray(ag?.captureVars)) {
+        for (const v of ag.captureVars) {
+          if (typeof v === 'string' && v.trim()) {
+            const clean = v.trim().replace(/^\$/, '')
+            if (clean && !RESERVED_VARS.has(clean.toLowerCase()) && !declaredVars.has(clean.toLowerCase())) {
+              undeclared.add(`$${clean}`)
+            }
+          }
+        }
+      }
+    }
     if (undeclared.size > 0) {
       issues.push({
         id: `undeclared-vars-${node.id}`,
@@ -171,7 +198,7 @@ export function validateFlow(params: {
     }
 
     // 4. Resposta vazia em nós de conteúdo
-    if (node.type !== 'ibmDialog' && node.type !== 'webhook') {
+    if (node.type !== 'ibmDialog' && node.type !== 'webhook' && node.type !== 'agent') {
       const text = typeof node.data?.text === 'string' ? node.data.text.trim() : ''
       const hasOptionResponses = node.type === 'options' && Array.isArray(node.data?.outputs)
         && (node.data.outputs as Array<{ name?: unknown; response?: unknown }>).some(o => typeof o?.response === 'string' && o.response.trim().length > 0)

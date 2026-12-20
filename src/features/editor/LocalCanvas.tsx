@@ -38,8 +38,17 @@ const webhookSchema = z.object({
   statusVar: z.string().optional(),
   responseMappings: z.array(webhookMappingSchema).optional(),
 }).passthrough()
+const agentSchema = z.object({
+  objective: z.string().optional(),
+  greeting: z.string().optional(),
+  maxTurns: z.number().optional(),
+  useKnowledge: z.boolean().optional(),
+  captureVars: z.array(z.string()).optional(),
+  level: z.enum(['precise', 'balanced', 'creative']).optional(),
+  maxTokens: z.number().optional(),
+}).passthrough()
 const stickyNoteSchema = z.object({ text: z.string(), color: z.enum(['yellow', 'pink', 'blue', 'green']).optional(), collapsed: z.boolean().optional() }).passthrough()
-const dataSchema = z.object({ label: z.string().optional(), text: z.string().optional(), generative: z.boolean().optional(), generativeMaxTokens: z.number().optional(), generativeLevel: z.enum(['precise', 'balanced', 'creative']).optional(), outputs: z.array(outputSchema).optional(), variables: z.union([z.array(variableSchema), z.record(z.string(), z.unknown())]).optional(), webhook: webhookSchema.optional(), note: stickyNoteSchema.nullish() }).passthrough()
+const dataSchema = z.object({ label: z.string().optional(), text: z.string().optional(), generative: z.boolean().optional(), generativeMaxTokens: z.number().optional(), generativeLevel: z.enum(['precise', 'balanced', 'creative']).optional(), outputs: z.array(outputSchema).optional(), variables: z.union([z.array(variableSchema), z.record(z.string(), z.unknown())]).optional(), webhook: webhookSchema.optional(), agent: agentSchema.optional(), note: stickyNoteSchema.nullish() }).passthrough()
 const nodeSchema = z.object({ id: z.string().min(1), type: z.string().optional(), position: z.object({ x: z.number(), y: z.number() }).passthrough(), data: dataSchema }).passthrough()
 const edgeSchema = z.object({ id: z.string().min(1), source: z.string(), target: z.string(), sourceHandle: z.string().nullish(), targetHandle: z.string().nullish() }).passthrough()
 const documentSchema = z.object({ schemaVersion: z.literal(1), nodes: z.array(nodeSchema), edges: z.array(edgeSchema), viewport: z.object({ x: z.number(), y: z.number(), zoom: z.number() }).passthrough(), variables: z.record(z.string(), z.unknown()).optional(), ibm: z.record(z.string(), z.unknown()).optional() }).strict()
@@ -81,6 +90,7 @@ function entryConditionText(data: LocalData, fromOptions = false, isFallbackNode
   return fromOptions ? '' : 'Sem condição específica'
 }
 function nodeColor(data: LocalData, type?: string) {
+  if (type === 'agent') return '#334155'
   if (data.generative === true || type === 'generative') return '#00c896'
   if (type === 'webhook') return '#f59e0b'
   if (data.isOpen === true) return '#ff495c'
@@ -98,7 +108,7 @@ export function LocalNodeView({ id, data, type }: NodeProps<LocalNode>) {
   const actions = useContext(NodeActions)
   useEffect(() => { update(id) }, [id, data.outputs, update])
   if (!actions) throw new Error('NodeActions ausente no canvas.')
-  const label = type === 'ibmDialog' ? 'Dialog' : type === 'group' ? 'Grupo' : type === 'question' ? 'Pergunta' : type === 'text' || type === 'generative' || type === 'options' || type === 'webhook' ? visualLabels[type === 'generative' ? 'text' : type] : 'Nó desconhecido'
+  const label = type === 'ibmDialog' ? 'Dialog' : type === 'group' ? 'Grupo' : type === 'question' ? 'Pergunta' : type === 'text' || type === 'generative' || type === 'options' || type === 'webhook' || type === 'agent' ? visualLabels[type === 'generative' ? 'text' : type] : 'Nó desconhecido'
   const generative = data.generative ?? type === 'generative'
   const response = data.text ?? (type === 'ibmDialog' ? dialogValues(data.original).texts.map(item => item.text).join('\n') : '')
   const entryCondition = entryConditionText(data, actions.optionTargetIds?.has(id) === true, actions.fallbackTargetIds?.has(id) === true)
@@ -108,7 +118,7 @@ export function LocalNodeView({ id, data, type }: NodeProps<LocalNode>) {
   const note = data.note ?? null
   const noteHasContent = Boolean(note?.text?.trim())
   const noteVisible = Boolean(note && !note.collapsed)
-  return <div className={`diagram-node local-node diagram-node-${generative ? 'generative' : type === 'webhook' ? 'webhook' : type === 'options' ? 'options' : 'text'}${waits ? ' diagram-node-question' : ''}`} style={{ '--node-accent': nodeColor(data, type) } as CSSProperties}>
+  return <div className={`diagram-node local-node diagram-node-${type === 'agent' ? 'agent' : generative ? 'generative' : type === 'webhook' ? 'webhook' : type === 'options' ? 'options' : 'text'}${waits ? ' diagram-node-question' : ''}`} style={{ '--node-accent': nodeColor(data, type) } as CSSProperties}>
     {noteVisible && note && <div className={`local-node-sticky sticky-${note.color ?? 'yellow'} nodrag nopan`} onClick={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
       <div className="local-node-sticky-bar">
         <span className="local-node-sticky-title">Nota</span>
@@ -121,14 +131,14 @@ export function LocalNodeView({ id, data, type }: NodeProps<LocalNode>) {
     </div>}
     <div className="local-node-header"><div className="local-node-badges">
       {(canSetWait || type === 'options') && <button type="button" className="local-node-wait-toggle nodrag nopan" aria-label={`Aguardar resposta em ${data.label || label}`} aria-pressed={waits} disabled={!actions.editing || !canSetWait || !knownWaitValue} title={type === 'options' ? 'Nós de opções aguardam a escolha do usuário.' : !knownWaitValue ? 'Comportamento não reconhecido; valor preservado.' : waits ? 'Aguardando resposta do usuário' : 'Ativar espera por resposta'} onClick={event => { event.stopPropagation(); actions.setWait(id, !waits) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg></button>}
-      {(type === 'text' || type === 'question') && !generative && <span className="local-node-text-icon" role="img" aria-label="Padrão" title="Padrão"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" /><path d="M8 9h8M8 13h5" /></svg></span>}{data.isOpen === true && <span title="Nó aberto: acessível de qualquer ponto do fluxo quando sua condição corresponder">Aberto</span>}{generative && <b className="local-node-generative" title="Resposta Generativa">✦</b>}{type === 'options' && <b title="Opções">⊞</b>}{type === 'webhook' && <b className="local-node-webhook-icon" title="Chamadas de API"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" /></svg></b>}</div><strong className="diagram-node-title">{data.label || label}</strong>
+      {(type === 'text' || type === 'question') && !generative && <span className="local-node-text-icon" role="img" aria-label="Padrão" title="Padrão"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" /><path d="M8 9h8M8 13h5" /></svg></span>}{data.isOpen === true && <span title="Nó aberto: acessível de qualquer ponto do fluxo quando sua condição corresponder">Aberto</span>}{generative && <b className="local-node-generative" title="Resposta Generativa">✦</b>}{type === 'options' && <b title="Opções">⊞</b>}{type === 'webhook' && <b className="local-node-webhook-icon" title="Chamadas de API"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" /></svg></b>}{type === 'agent' && <b className="local-node-agent-icon" title="Agente IA"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="8" width="16" height="11" rx="3" /><path d="M12 4v4M9 13h.01M15 13h.01M9 16h6" /></svg></b>}</div><strong className="diagram-node-title">{data.label || label}</strong>
       {note ? <button className={`local-node-note-badge sticky-${note.color ?? 'yellow'}${noteHasContent ? ' has-content' : ''} nodrag nopan`} type="button" aria-label={note.collapsed ? `Mostrar nota de ${data.label || label}` : `Esconder nota de ${data.label || label}`} aria-pressed={!note.collapsed} title={noteHasContent ? `Nota: ${note.text.trim().slice(0, 80)} (clique para ${note.collapsed ? 'mostrar' : 'esconder'})` : `Nota vazia (clique para ${note.collapsed ? 'mostrar' : 'esconder'})`} onClick={event => { event.stopPropagation(); actions.setNote?.(id, { ...note, collapsed: !note.collapsed }) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 4h14v11l-5 5H5V4Z" /><path d="M14 20v-5h5" /></svg></button>
         : actions.editing && <button className="local-node-note-btn nodrag" type="button" aria-label={`Adicionar nota em ${data.label || label}`} title="Adicionar nota adesiva" onClick={event => { event.stopPropagation(); actions.setNote?.(id, { text: '', color: 'yellow', collapsed: false }) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"><path d="M5 4h14v11l-5 5H5V4Z" /><path d="M14 20v-5h5" /></svg></button>}
       {actions.editing && <button className="local-node-delete nodrag" type="button" aria-label={`Excluir ${data.label || label}`} onClick={event => { event.stopPropagation(); actions.remove(id) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M9 6V4h6v2m-9 0 1 14h10l1-14M10 10v6m4-6v6" /></svg></button>}</div>
     <div className="local-node-condition" aria-label={entryCondition ? `Condição de entrada: ${entryCondition}` : 'Sem condição de entrada'}>{entryCondition ? <strong>{entryCondition}</strong> : null}</div>
     <div className="local-node-ports">
       <div className="local-node-input"><Handle type="target" position={Position.Left} style={{ background: nodeColor(data, type) }} /><span>Entrada</span></div>
-      {type !== 'options' && <div className="local-node-outputs">{(data.outputs?.length ? data.outputs : [{ id: defaultOutputId, name: 'Saída' }]).map(output => <div className="local-output" key={output.id}><span>Saída</span><Handle type="source" position={Position.Right} id={output.id} style={{ background: nodeColor(data, type) }} /></div>)}</div>}
+      {type !== 'options' && type !== 'agent' && <div className="local-node-outputs">{(data.outputs?.length ? data.outputs : [{ id: defaultOutputId, name: 'Saída' }]).map(output => <div className="local-output" key={output.id}><span>Saída</span><Handle type="source" position={Position.Right} id={output.id} style={{ background: nodeColor(data, type) }} /></div>)}</div>}
     </div>
     {type === 'webhook' ? <div className="local-node-webhook">
       <span>Chamada de API</span>
@@ -137,7 +147,16 @@ export function LocalNodeView({ id, data, type }: NodeProps<LocalNode>) {
         <code>{data.webhook?.url?.trim() || 'URL não configurada'}</code>
       </div>
       {(data.webhook?.responseMappings?.length ?? 0) > 0 && <small>{data.webhook!.responseMappings!.length} mapeamento(s) de resposta</small>}
+    </div> : type === 'agent' ? <div className="local-node-agent">
+      <span>Objetivo do Agente</span>
+      <p>{data.agent?.objective?.trim() || 'Objetivo não configurado'}</p>
+      <div className="local-node-agent-meta">
+        <span>máx. {data.agent?.maxTurns ?? 5} turnos</span>
+        {data.agent?.useKnowledge !== false && <span>RAG ativo</span>}
+        {(data.agent?.captureVars?.length ?? 0) > 0 && <span>{data.agent!.captureVars!.length} var(s)</span>}
+      </div>
     </div> : <div className="local-node-response"><span>Resposta</span><p>{response || 'Sem resposta'}</p></div>}
+    {type === 'agent' && <div className="local-node-options nodrag nopan"><span>Saídas do agente</span>{(data.outputs?.length ? data.outputs : [{ id: defaultOutputId, name: 'Concluído' }]).map((output, index) => <div className="local-node-option" key={output.id}><input aria-label={`Saída ${index + 1} de ${data.label || label}`} value={output.name} disabled={!actions.editing} onClick={event => event.stopPropagation()} onChange={event => actions.renameOutput(id, output.id, event.target.value)} /><Handle type="source" position={Position.Right} id={output.id} style={{ background: nodeColor(data, type) }} /></div>)}{actions.editing && <button className="local-node-add-option" type="button" onClick={event => { event.stopPropagation(); actions.addOutput(id) }}>+ Adicionar saída</button>}</div>}
     {type === 'options' && <div className="local-node-options nodrag nopan"><span>Botões de resposta</span>{(data.outputs?.length ? data.outputs : [{ id: defaultOutputId, name: 'Opção 1' }]).map((output, index) => <div className="local-node-option" key={output.id}><input aria-label={`Opção ${index + 1} de ${data.label || label}`} value={output.name} disabled={!actions.editing} onClick={event => event.stopPropagation()} onChange={event => actions.renameOutput(id, output.id, event.target.value)} /><Handle type="source" position={Position.Right} id={output.id} style={{ background: nodeColor(data, type) }} /></div>)}{actions.editing && <button className="local-node-add-option" type="button" onClick={event => { event.stopPropagation(); actions.addOutput(id) }}>+ Adicionar opção</button>}</div>}
   </div>
 }
@@ -146,7 +165,7 @@ function ModuleView({ id, data }: NodeProps<LocalNode>) {
   if (!actions) throw new Error('NodeActions ausente no canvas.')
   return <div className="local-module"><strong>{data.label || 'Módulo'}</strong>{actions.editing && <button className="local-module-delete nodrag" type="button" aria-label={`Excluir ${data.label || 'Módulo'}`} onClick={event => { event.stopPropagation(); actions.remove(id) }}>×</button>}</div>
 }
-const localTypes = { text: LocalNodeView, generative: LocalNodeView, question: LocalNodeView, options: LocalNodeView, webhook: LocalNodeView, ibmDialog: LocalNodeView, group: ModuleView }
+const localTypes = { text: LocalNodeView, generative: LocalNodeView, question: LocalNodeView, options: LocalNodeView, webhook: LocalNodeView, agent: LocalNodeView, ibmDialog: LocalNodeView, group: ModuleView }
 
 function revision(etag: string | null): number {
   if (!etag || !/^"[1-9]\d*"$/.test(etag)) throw new Error('A API retornou uma revisão de canvas inválida.')
@@ -614,7 +633,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
     .map(key => key.trim().replace(/^\$/, ''))
     .filter(Boolean)
     .map(key => `$${key}`)
-  const optionTargetIds = new Set(edges.filter(edge => edge.data?.isFallback !== true && nodeById.get(edge.source)?.type === 'options').map(edge => edge.target))
+  const optionTargetIds = new Set(edges.filter(edge => edge.data?.isFallback !== true && (nodeById.get(edge.source)?.type === 'options' || nodeById.get(edge.source)?.type === 'agent')).map(edge => edge.target))
   const nonFallbackTargetIds = new Set(edges.filter(edge => edge.data?.isFallback !== true).map(edge => edge.target))
   const fallbackTargetIds = new Set(edges.filter(edge => edge.data?.isFallback === true && !nonFallbackTargetIds.has(edge.target)).map(edge => edge.target))
   const selectedIsFallbackNode = inspectorNode ? fallbackTargetIds.has(inspectorNode.id) : false
@@ -660,6 +679,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
         node.data.label ?? '',
         node.data.text ?? '',
         node.data.webhook?.url ?? '',
+        node.data.agent?.objective ?? '',
         node.data.note?.text ?? '',
         entryConditionText(node.data),
         varsText,
@@ -732,7 +752,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
             if (!editing) return
             recordHistory('edit')
             setNodes(previous => previous.map(node => {
-              if (node.id !== id || node.type !== 'options') return node
+              if (node.id !== id || (node.type !== 'options' && node.type !== 'agent')) return node
               const outputs = node.data.outputs?.length ? node.data.outputs : [{ id: defaultOutputId, name: 'Continuar' }]
               return { ...node, data: { ...node.data, outputs: outputs.map(output => output.id === outputId ? { ...output, name } : output) } }
             }))
@@ -742,9 +762,9 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
             if (!editing) return
             recordHistory('discrete')
             setNodes(previous => previous.map(node => {
-              if (node.id !== id || node.type !== 'options') return node
+              if (node.id !== id || (node.type !== 'options' && node.type !== 'agent')) return node
               const outputs = node.data.outputs?.length ? node.data.outputs : [{ id: defaultOutputId, name: 'Continuar' }]
-              return { ...node, data: { ...node.data, outputs: [...outputs, { id: crypto.randomUUID(), name: `Opção ${outputs.length + 1}` }] } }
+              return { ...node, data: { ...node.data, outputs: [...outputs, { id: crypto.randomUUID(), name: node.type === 'agent' ? `Saída ${outputs.length + 1}` : `Opção ${outputs.length + 1}` }] } }
             }))
             setDirty(true)
           },
@@ -778,9 +798,17 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
           recordHistory('discrete')
           const index = nodes.length
           const label = type === 'text' ? 'Padrão' : type === 'options' ? 'Opções' : visualLabels[type]
-          const outputNames = type === 'options' ? ['Opção 1', 'Opção 2', 'Opção 3'] : ['Saída']
+          const outputItems = type === 'options'
+            ? ['Opção 1', 'Opção 2', 'Opção 3'].map(name => ({ id: crypto.randomUUID(), name }))
+            : type === 'agent'
+              ? [
+                  { id: crypto.randomUUID(), name: 'Concluído', description: 'Quando o objetivo do agente for atingido.' },
+                  { id: crypto.randomUUID(), name: 'Transferir humano', description: 'Quando o cliente pedir atendente ou não for possível ajudar.' },
+                ]
+              : [{ id: crypto.randomUUID(), name: 'Saída' }]
           const webhookData = type === 'webhook' ? { webhook: { method: 'GET' as const, url: '', headers: [], body: '', statusVar: '', responseMappings: [] } } : {}
-          setNodes(previous => [...previous, { id: crypto.randomUUID(), type, position: { x: 100 + (index % 5) * 260, y: 100 + Math.floor(index / 5) * 180 }, data: { label, text: '', outputs: outputNames.map(name => ({ id: crypto.randomUUID(), name })), variables: [], ...webhookData } }]); setResourcePanel(null); setDirty(true)
+          const agentData = type === 'agent' ? { agent: { objective: '', greeting: '', maxTurns: 5, useKnowledge: true, captureVars: [], level: 'balanced' as const, maxTokens: 1024 } } : {}
+          setNodes(previous => [...previous, { id: crypto.randomUUID(), type, position: { x: 100 + (index % 5) * 260, y: 100 + Math.floor(index / 5) * 180 }, data: { label, text: '', outputs: outputItems, variables: [], ...webhookData, ...agentData } }]); setResourcePanel(null); setDirty(true)
         }} />
           <div ref={canvasRef} className="flow-canvas" aria-label="Canvas do diagrama" tabIndex={0} onPointerDown={event => { if (event.target instanceof Element && event.target.classList.contains('react-flow__pane')) canvasRef.current?.focus({ preventScroll: true }) }} onMouseMove={event => { mousePosition.current = { x: event.clientX, y: event.clientY } }}><div className="canvas-floating-tools" role="toolbar" aria-label="Ferramentas do canvas">
             <button type="button" className="canvas-tool-btn" title="Buscar nó (Ctrl+K)" onClick={() => { setValidatorOpen(false); setSearchQuery(''); setSearchOpen(prev => !prev) }}>
@@ -902,6 +930,61 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
                 </details>
               </div>
             })()}
+            {inspectorNode.type === 'agent' && (() => {
+              const ag = inspectorNode.data.agent ?? { objective: '', greeting: '', maxTurns: 5, useKnowledge: true, captureVars: [], level: 'balanced' as const, maxTokens: 1024 }
+              const captureVars = ag.captureVars ?? []
+              const availableCapture = globalVarTokens.filter(t => !captureVars.includes(t))
+              const updateAgent = (patch: Partial<NonNullable<LocalData['agent']>>) => updateData({ agent: { ...ag, ...patch } })
+              return <div className="inspector-agent">
+                <h4>Agente IA (com trilhos)</h4>
+                <label>Objetivo e instruções do agente<textarea disabled={!editing} rows={4} placeholder="Ex.: Esclareça dúvidas sobre a fatura usando a base de conhecimento e descubra se o cliente prefere Pix ou parcelamento." value={ag.objective ?? ''} onChange={event => updateAgent({ objective: event.target.value })} /></label>
+                <label>Saudação inicial (opcional)<textarea disabled={!editing} rows={2} placeholder="Ex.: Olá! Sou o assistente virtual. Como posso te ajudar hoje?" value={ag.greeting ?? ''} onChange={event => updateAgent({ greeting: event.target.value })} /></label>
+                <div className="inspector-generative-row">
+                  <label>Limite de turnos<input type="number" min={1} max={15} disabled={!editing} value={ag.maxTurns ?? 5} onChange={event => {
+                    const parsed = Number(event.target.value)
+                    if (Number.isFinite(parsed)) updateAgent({ maxTurns: Math.max(1, Math.min(15, Math.round(parsed))) })
+                  }} /></label>
+                  <label>Nível<select disabled={!editing} value={ag.level ?? 'balanced'} onChange={event => updateAgent({ level: event.target.value as 'precise' | 'balanced' | 'creative' })}>
+                    <option value="precise">Preciso (0.15)</option>
+                    <option value="balanced">Equilibrado (0.4)</option>
+                    <option value="creative">Criativo (0.8)</option>
+                  </select></label>
+                </div>
+                <label>Limite de tokens<input type="number" min={64} max={4096} step={64} placeholder="1024" disabled={!editing} value={ag.maxTokens ?? ''} onChange={event => {
+                  const raw = event.target.value
+                  if (!raw) { updateAgent({ maxTokens: undefined }); return }
+                  const parsed = Number(raw)
+                  if (Number.isFinite(parsed)) updateAgent({ maxTokens: Math.round(parsed) })
+                }} onBlur={() => {
+                  if (ag.maxTokens === undefined) return
+                  const clamped = Math.min(4096, Math.max(64, Math.round(ag.maxTokens)))
+                  if (clamped !== ag.maxTokens) updateAgent({ maxTokens: clamped })
+                }} /></label>
+                <label className="canvas-checkbox"><input type="checkbox" disabled={!editing} checked={ag.useKnowledge !== false} onChange={event => updateAgent({ useKnowledge: event.target.checked })} /> Consultar Base de Conhecimento (RAG)</label>
+                <details open={captureVars.length > 0}><summary>Variáveis autorizadas para coleta{captureVars.length > 0 ? ` (${captureVars.length})` : ''}</summary>
+                  <p className="inspector-note">O agente só pode preencher variáveis autorizadas aqui (proteção contra sobrescrita indevida).</p>
+                  {captureVars.length > 0 && <div className="agent-var-chips">{captureVars.map(v => <span className="agent-var-chip" key={v}>{v}{editing && <button type="button" aria-label={`Remover ${v}`} onClick={() => updateAgent({ captureVars: captureVars.filter(item => item !== v) })}>×</button>}</span>)}</div>}
+                  {availableCapture.length > 0 && <label>Autorizar variável<select disabled={!editing} value="" onChange={event => {
+                    const nextVar = event.target.value
+                    if (!nextVar) return
+                    updateAgent({ captureVars: [...captureVars, nextVar] })
+                  }}><option value="">Selecione...</option>{availableCapture.map(v => <option key={v} value={v}>{v}</option>)}</select></label>}
+                </details>
+                <h4>Saídas estruturadas</h4>
+                {outputs.map((output, index) => <div className="node-var-row" key={output.id}>
+                  <div className="node-var-head">
+                    <label>Saída {index + 1}<input disabled={!editing} value={output.name} onChange={event => updateData({ outputs: outputs.map(item => item.id === output.id ? { ...item, name: event.target.value } : item) })} /></label>
+                    <button type="button" className="node-var-remove" disabled={!editing || outputs.length <= 1} aria-label={`Remover saída ${index + 1}`} onClick={async () => {
+                      if (edges.some(edge => edge.source === inspectorNode.id && edge.sourceHandle === output.id) && !await confirm('Remover esta saída e suas conexões?')) return
+                      setEdges(previous => previous.filter(edge => edge.source !== inspectorNode.id || edge.sourceHandle !== output.id))
+                      updateData({ outputs: outputs.filter(item => item.id !== output.id) })
+                    }}>×</button>
+                  </div>
+                  <label>Critério para sair por {output.name || `Saída ${index + 1}`}<textarea disabled={!editing} rows={2} placeholder="Ex.: Quando o cliente confirmar que quer emitir o boleto." value={textValue(output.description)} onChange={event => updateData({ outputs: outputs.map(item => item.id === output.id ? { ...item, description: event.target.value } : item) })} /></label>
+                </div>)}
+                <Button disabled={!editing} variant="outline" onClick={() => updateData({ outputs: [...outputs, { id: crypto.randomUUID(), name: `Saída ${outputs.length + 1}`, description: '' }] })}>+ Adicionar saída</Button>
+              </div>
+            })()}
             {(inspectorNode.type === 'text' || inspectorNode.type === 'options' || inspectorNode.type === 'generative') && (() => {
               const isGen = Boolean(inspectorNode.data.generative ?? inspectorNode.type === 'generative')
               const maxTokens = typeof inspectorNode.data.generativeMaxTokens === 'number' ? inspectorNode.data.generativeMaxTokens : undefined
@@ -934,7 +1017,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
                 </div>}
               </div>
             })()}
-            {inspectorNode.type !== 'group' && (inspectorNode.type !== 'ibmDialog' || ibmTexts.length === 1 || inspectorNode.data.text !== undefined) && <><label>{inspectorNode.type === 'webhook' ? 'Mensagem opcional ao usuário' : (inspectorNode.data.generative ?? inspectorNode.type === 'generative') ? 'Instrução para a IA (Prompt)' : 'Resposta'}<textarea disabled={!editing} placeholder={inspectorNode.type === 'webhook' ? 'Deixe vazio para seguir automaticamente ao próximo nó' : (inspectorNode.data.generative ?? inspectorNode.type === 'generative') ? 'Ex.: Responda com empatia ao cliente $cliente explicando que vamos gerar a segunda via do boleto.' : 'Ex.: Olá $cliente'} value={inspectorNode.data.text ?? ibmTexts[0]?.text ?? ''} onChange={event => updateData({ text: event.target.value })} /></label>{globalVarTokens.length > 0 && <p className="inspector-note">Variáveis disponíveis: {globalVarTokens.join(', ')}</p>}</>}
+            {inspectorNode.type !== 'group' && inspectorNode.type !== 'agent' && (inspectorNode.type !== 'ibmDialog' || ibmTexts.length === 1 || inspectorNode.data.text !== undefined) && <><label>{inspectorNode.type === 'webhook' ? 'Mensagem opcional ao usuário' : (inspectorNode.data.generative ?? inspectorNode.type === 'generative') ? 'Instrução para a IA (Prompt)' : 'Resposta'}<textarea disabled={!editing} placeholder={inspectorNode.type === 'webhook' ? 'Deixe vazio para seguir automaticamente ao próximo nó' : (inspectorNode.data.generative ?? inspectorNode.type === 'generative') ? 'Ex.: Responda com empatia ao cliente $cliente explicando que vamos gerar a segunda via do boleto.' : 'Ex.: Olá $cliente'} value={inspectorNode.data.text ?? ibmTexts[0]?.text ?? ''} onChange={event => updateData({ text: event.target.value })} /></label>{globalVarTokens.length > 0 && <p className="inspector-note">Variáveis disponíveis: {globalVarTokens.join(', ')}</p>}</>}
             {inspectorNode.type === 'ibmDialog' && ibmTexts.length !== 1 && inspectorNode.data.text === undefined && <p className="inspector-note">Este formato de resposta IBM não pode ser editado neste painel; o conteúdo existente será preservado.</p>}
             {inspectorNode.type === 'options' && <><h4>Opções</h4>{outputs.map((output, index) => <div key={output.id}><label>Opção {index + 1}<input disabled={!editing} value={output.name} onChange={event => updateData({ outputs: outputs.map(item => item.id === output.id ? { ...item, name: event.target.value } : item) })} /></label><label>Resposta da opção {index + 1}<textarea disabled={!editing} value={textValue(output.response)} onChange={event => updateData({ outputs: outputs.map(item => item.id === output.id ? { ...item, response: event.target.value } : item) })} /></label><Button disabled={!editing} variant="outline" onClick={async () => { if (edges.some(edge => edge.source === inspectorNode.id && edge.sourceHandle === output.id) && !await confirm('Remover esta opção e suas conexões?')) return; setEdges(previous => previous.filter(edge => edge.source !== inspectorNode.id || edge.sourceHandle !== output.id)); updateData({ outputs: outputs.filter(item => item.id !== output.id) }) }}>Remover opção</Button></div>)}<Button disabled={!editing} variant="outline" onClick={() => updateData({ outputs: [...outputs, { id: crypto.randomUUID(), name: `Opção ${outputs.length + 1}` }] })}>Adicionar opção</Button></>}
             {inspectorNode.type !== 'group' && (inspectorNode.data.variables === undefined || Array.isArray(inspectorNode.data.variables)) && (() => {
