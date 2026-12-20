@@ -166,19 +166,63 @@ textarea { resize: vertical; }
 .nlu-workspace .project-tabs { margin: 0 0 12px; }
 .nlu-workspace .nlu-note, .nlu-workspace .nlu-success { margin-bottom: 10px; padding: 8px 12px; }
 .nlu-workspace .nlu-toolbar { margin-bottom: 12px; }
-.nlu-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(280px, .7fr); gap: 18px; align-items: start; }
-.nlu-panel, .nlu-preview { min-width: 0; padding: 18px; border: 1px solid #e3dcf0; border-radius: 16px; background: white; box-shadow: 0 5px 18px #241f3a09; }
-.nlu-panel h2, .nlu-preview h2 { font-family: 'Baloo 2', 'Nunito', sans-serif; font-size: 1.4rem; }
-.nlu-panel-heading p, .nlu-list p, .nlu-empty, .nlu-preview p { margin-top: 5px; color: #777188; font-size: .82rem; overflow-wrap: anywhere; }
-.nlu-list { display: grid; gap: 10px; padding: 0; margin: 20px 0 0; list-style: none; }
-.nlu-list li { display: flex; justify-content: space-between; gap: 12px; padding: 14px; border: 1px solid #eee9f4; border-radius: 12px; }
-.nlu-item-actions { display: flex; gap: 12px; align-items: start; }
-.nlu-form { display: grid; gap: 10px; }
-.nlu-form label { min-width: 0; gap: 4px; }
-.nlu-form input, .nlu-form textarea { padding: 8px 10px; }
-.nlu-form label span { color: #777188; font-size: .73rem; font-weight: 400; }
-.nlu-value { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; border: 1px solid #eee9f4; border-radius: 10px; }
-.nlu-value > button { justify-self: start; }
+.nlu-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr); gap: 18px; align-items: start; }
+.nlu-panel, .nlu-preview { min-width: 0; padding: 20px; border: 1px solid #e3dcf0; border-radius: 16px; background: white; box-shadow: 0 5px 18px #241f3a09; }
+.nlu-panel h2, .nlu-preview h2 { font-family: 'Baloo 2', 'Nunito', sans-serif; font-size: 1.35rem; line-height: 1.15; }
+.nlu-panel-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.nlu-search { flex: 1 1 200px; max-width: 280px; padding: 8px 12px; border: 1.5px solid #d5cce6; border-radius: 10px; font-size: .82rem; background: #fbf9ff; }
+.nlu-search:focus { outline: 2px solid var(--brand-accent); outline-offset: 1px; background: white; border-color: var(--brand-accent); }
+.nlu-panel-heading p, .nlu-list p, .nlu-empty, .nlu-preview p { margin-top: 4px; color: #777188; font-size: .82rem; overflow-wrap: anywhere; }
+.nlu-list { display: grid; gap: 10px; padding: 0; margin: 16px 0 0; list-style: none; }
+.nlu-list li { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 14px 15px; border: 1.5px solid #eee9f4; border-radius: 13px; background: #fdfcff; transition: border-color .15s ease, box-shadow .15s ease, background .15s ease; }
+.nlu-list li:hover { border-color: #d6cceb; background: white; box-shadow: 0 4px 12px #241f3a0a; }
+.nlu-list li.is-editing { border-color: var(--brand-accent); background: #f7f4ff; box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand-accent) 18%, transparent); }
+.nlu-list-main { flex: 1; min-width: 0; display: grid; gap: 8px; }
+.nlu-list-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.nlu-token-badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem; font-weight: 800; }
+.nlu-token-badge.is-intent { background: #eef2ff; color: #3b5bdb; }
+.nlu-token-badge.is-entity { background: #e4f8ef; color: #067658; }
+.nlu-count-badge { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; background: #f3effa; color: #665f77; font-size: .72rem; font-weight: 700; }
+.nlu-tag-preview { display: flex; flex-wrap: wrap; gap: 5px; }
+.nlu-tag-preview span { max-width: 100%; padding: 3px 9px; border: 1px solid #ece6f4; border-radius: 7px; background: white; color: #4e566d; font-size: .76rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nlu-tag-preview span.is-more { background: #f3effa; border-color: transparent; color: #665f77; font-weight: 700; }
+.nlu-item-actions { display: flex; flex: none; gap: 6px; align-items: center; }
+.nlu-action-btn { padding: 5px 10px; border: 1px solid #e3dcf0; border-radius: 8px; background: white; color: var(--brand-navy); font-size: .76rem; font-weight: 700; transition: background .14s ease, border-color .14s ease, color .14s ease; }
+.nlu-action-btn:hover:not(:disabled) { border-color: var(--brand-accent); background: #f5f2ff; color: var(--brand-accent); }
+.nlu-action-btn.is-danger:hover:not(:disabled) { border-color: #ef4444; background: #fef2f2; color: #dc2626; }
+.nlu-action-btn:disabled { opacity: .45; }
+.nlu-editor-card { position: sticky; top: 18px; }
+.nlu-editor-head { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #eee9f4; }
+.nlu-editor-head p { margin: 2px 0 0; color: #777188; font-size: .78rem; }
+.nlu-editor-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.15rem; font-weight: 900; }
+.nlu-editor-icon.is-intent { background: #eef2ff; color: #3b5bdb; }
+.nlu-editor-icon.is-entity { background: #e4f8ef; color: #067658; }
+.nlu-form { display: grid; gap: 14px; }
+.nlu-field { display: grid; min-width: 0; gap: 5px; font-size: .82rem; font-weight: 700; color: var(--brand-navy); }
+.nlu-field > span, .nlu-field-hint { color: #777188; font-size: .73rem; font-weight: 400; }
+.nlu-prefix-input { display: flex; align-items: center; border: 1.5px solid #d5cce6; border-radius: 10px; background: white; overflow: hidden; transition: border-color .15s ease; }
+.nlu-prefix-input:focus-within { outline: 2px solid var(--brand-accent); outline-offset: 1px; border-color: var(--brand-accent); }
+.nlu-prefix-input span { display: grid; place-items: center; padding: 0 10px 0 12px; background: #f6f3fc; align-self: stretch; border-right: 1px solid #e6dff2; color: #5b4d7c; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800; }
+.nlu-prefix-input input { flex: 1; min-width: 0; border: 0; padding: 9px 11px; font-size: .88rem; background: transparent; outline: none; }
+.nlu-form input:not(.nlu-prefix-input input), .nlu-form textarea { padding: 9px 11px; border: 1.5px solid #d5cce6; border-radius: 10px; font-size: .85rem; }
+.nlu-form input:not(.nlu-prefix-input input):focus, .nlu-form textarea:focus { outline: 2px solid var(--brand-accent); outline-offset: 1px; border-color: var(--brand-accent); }
+.nlu-chip-section, .nlu-values-section { display: grid; gap: 8px; }
+.nlu-chip-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nlu-chip-header label, .nlu-chip-header h3 { margin: 0; font-size: .82rem; font-weight: 700; color: var(--brand-navy); }
+.nlu-chip-input-row { display: flex; gap: 8px; align-items: stretch; }
+.nlu-chip-input-row input { flex: 1; min-width: 0; }
+.nlu-chip-add-btn { flex: none; padding: 0 13px; border: 1.5px solid var(--brand-accent); border-radius: 10px; background: #f5f2ff; color: var(--brand-accent); font-size: .78rem; font-weight: 800; white-space: nowrap; transition: background .15s ease, color .15s ease; }
+.nlu-chip-add-btn:hover:not(:disabled) { background: var(--brand-accent); color: white; }
+.nlu-chip-add-btn:disabled { opacity: .45; }
+.nlu-chip-list { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; margin: 2px 0 0; list-style: none; border: 1px dashed #dcd4ec; border-radius: 12px; background: #faf8fe; max-height: 220px; overflow-y: auto; }
+.nlu-chip-list.is-compact { padding: 8px; max-height: 140px; }
+.nlu-chip-list li { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 6px 4px 10px; border: 1px solid #dfd7ee; border-radius: 999px; background: white; color: var(--brand-navy); font-size: .78rem; font-weight: 600; }
+.nlu-chip-list li span { overflow-wrap: anywhere; }
+.nlu-chip-list li button { display: grid; place-items: center; flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 999px; background: #f3effa; color: #665f77; font-size: .9rem; line-height: 1; }
+.nlu-chip-list li button:hover:not(:disabled) { background: #fee2e2; color: #dc2626; }
+.nlu-value { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 13px; border: 1.5px solid #ebe5f5; border-radius: 12px; background: #fcfbff; }
+.nlu-value-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.nlu-value-num { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; background: #e4f8ef; color: #067658; font-size: .72rem; font-weight: 800; }
 .nlu-preview { margin-bottom: 18px; background: #f7fcfd; }
 .nlu-preview .nlu-actions { margin-top: 14px; }
 .nlu-tester { margin-bottom: 14px; padding: 14px 16px; border: 1px solid #e3dcf0; border-radius: 16px; background: white; box-shadow: 0 5px 18px #241f3a09; }

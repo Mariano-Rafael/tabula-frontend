@@ -25,10 +25,12 @@ export function ProjectNluPage() {
   const queryKey = ['project-nlu', projectId]
   const library = useQuery({ queryKey, queryFn: ({ signal }) => readLibrary(projectId, signal) })
   const [tab, setTab] = useState<'intents' | 'entities'>('intents')
+  const [filter, setFilter] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const [name, setName] = useState('')
-  const [examples, setExamples] = useState('')
-  const [values, setValues] = useState<{ value: string; synonyms: string }[]>([{ value: '', synonyms: '' }])
+  const [exampleChips, setExampleChips] = useState<string[]>([])
+  const [exampleDraft, setExampleDraft] = useState('')
+  const [values, setValues] = useState<{ value: string; synonyms: string[]; draft: string }[]>([{ value: '', synonyms: [], draft: '' }])
   const [preview, setPreview] = useState<NluLibrary | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -41,7 +43,21 @@ export function ProjectNluPage() {
   const saving = useRef(false)
   const canEdit = permission.data === true && project.data?.archived === false && portfolio.data?.archived === false && !needsReload && !busy
 
-  function resetForm() { setEditing(null); setName(''); setExamples(''); setValues([{ value: '', synonyms: '' }]); setError(null) }
+  function resetForm() { setEditing(null); setName(''); setExampleChips([]); setExampleDraft(''); setValues([{ value: '', synonyms: [], draft: '' }]); setError(null) }
+  function commitExampleDraft(raw = exampleDraft) {
+    const lines = splitLines(raw)
+    if (lines.length === 0) return
+    setExampleChips(previous => [...previous, ...lines])
+    setExampleDraft('')
+  }
+  function commitSynonymDraft(index: number, raw?: string) {
+    setValues(previous => previous.map((item, i) => {
+      if (i !== index) return item
+      const lines = splitLines(raw ?? item.draft)
+      if (lines.length === 0) return item
+      return { ...item, synonyms: [...item.synonyms, ...lines], draft: '' }
+    }))
+  }
   async function save(next: NluLibrary): Promise<boolean> {
     if (!library.data || !canEdit || saving.current) return false
     try { validateLibrary(next) } catch (cause) { setError(cause instanceof Error ? cause.message : 'Dados inválidos.'); return false }
@@ -66,16 +82,22 @@ export function ProjectNluPage() {
     const normalizedName = name.trim()
     let next: NluLibrary
     if (tab === 'intents') {
-      const item: NluIntent = { name: normalizedName, examples: splitLines(examples) }
+      const allExamples = [...exampleChips, ...splitLines(exampleDraft)]
+      const item: NluIntent = { name: normalizedName, examples: allExamples }
       next = { ...library.data.data, intents: editing === null ? [...library.data.data.intents, item] : library.data.data.intents.map(old => old.name === editing ? item : old) }
     } else {
-      const item: NluEntity = { name: normalizedName, values: values.filter(value => value.value.trim() || value.synonyms.trim()).map(value => ({ value: value.value.trim(), synonyms: splitLines(value.synonyms) })) }
+      const item: NluEntity = {
+        name: normalizedName,
+        values: values
+          .map(value => ({ value: value.value.trim(), synonyms: [...value.synonyms, ...splitLines(value.draft)] }))
+          .filter(value => value.value || value.synonyms.length > 0),
+      }
       next = { ...library.data.data, entities: editing === null ? [...library.data.data.entities, item] : library.data.data.entities.map(old => old.name === editing ? item : old) }
     }
     if (await save(next)) resetForm()
   }
-  function editIntent(item: NluIntent) { setTab('intents'); setEditing(item.name); setName(item.name); setExamples(item.examples.join('\n')); setError(null); setNotice(null) }
-  function editEntity(item: NluEntity) { setTab('entities'); setEditing(item.name); setName(item.name); setValues(item.values.length ? item.values.map(value => ({ value: value.value, synonyms: value.synonyms.join('\n') })) : [{ value: '', synonyms: '' }]); setError(null); setNotice(null) }
+  function editIntent(item: NluIntent) { setTab('intents'); setEditing(item.name); setName(item.name); setExampleChips(item.examples); setExampleDraft(''); setError(null); setNotice(null) }
+  function editEntity(item: NluEntity) { setTab('entities'); setEditing(item.name); setName(item.name); setValues(item.values.length ? item.values.map(value => ({ value: value.value, synonyms: value.synonyms, draft: '' })) : [{ value: '', synonyms: [], draft: '' }]); setError(null); setNotice(null) }
   async function remove(kind: 'intents' | 'entities', itemName: string) {
     if (!library.data || !canEdit || !await confirm(`Remover “${itemName}” da biblioteca? Essa ação não altera os nós existentes.`)) return
     const current = library.data.data
@@ -111,7 +133,15 @@ export function ProjectNluPage() {
       setTestBusy(false)
     }
   }
-  const entries = tab === 'intents' ? library.data?.data.intents ?? [] : library.data?.data.entities ?? []
+  const rawEntries = tab === 'intents' ? library.data?.data.intents ?? [] : library.data?.data.entities ?? []
+  const normalizedFilter = filter.trim().toLocaleLowerCase('pt-BR')
+  const entries = normalizedFilter
+    ? rawEntries.filter(item => {
+      if (item.name.toLocaleLowerCase('pt-BR').includes(normalizedFilter)) return true
+      if ('examples' in item) return item.examples.some(ex => ex.toLocaleLowerCase('pt-BR').includes(normalizedFilter))
+      return item.values.some(v => v.value.toLocaleLowerCase('pt-BR').includes(normalizedFilter) || v.synonyms.some(s => s.toLocaleLowerCase('pt-BR').includes(normalizedFilter)))
+    })
+    : rawEntries
   return <AppShell workspaceClassName="portfolios-workspace accent-flow nlu-workspace" footer={<CatalogFooter />}>
     {project.data && <Link className="back-link" to={`/portfolios/${encodeURIComponent(project.data.portfolioId)}`}>← Projetos</Link>}
     {project.isPending ? <p role="status">Carregando projeto...</p> : project.isError ? <div className="panel"><p role="alert">{errorMessage(project.error)}</p><Button variant="outline" onClick={() => void project.refetch()}>Tentar novamente</Button></div> : <>
@@ -154,11 +184,64 @@ export function ProjectNluPage() {
         </section>
         {notice && <p className="nlu-success" role="status">{notice}</p>}
         {error && <div className="error-box" role="alert">{error}{needsReload && <button type="button" className="text-link" onClick={async () => { try { const result = await library.refetch({ throwOnError: true }); if (result.data) { setNeedsReload(false); setError(null); setNotice('Biblioteca atualizada. Confira os dados antes de salvar novamente.') } } catch { setError('Não foi possível recarregar a biblioteca. Tente novamente.') } }}> Recarregar biblioteca</button>}</div>}
-        <div className="nlu-toolbar"><div className="nlu-tabs" role="group" aria-label="Tipo de cadastro"><button type="button" disabled={busy} aria-pressed={tab === 'intents'} onClick={() => { setTab('intents'); resetForm() }}>Intenções <span>{library.data.data.intents.length}</span></button><button type="button" disabled={busy} aria-pressed={tab === 'entities'} onClick={() => { setTab('entities'); resetForm() }}>Entidades <span>{library.data.data.entities.length}</span></button></div><div className="nlu-import-actions"><Button variant="outline" onClick={downloadTemplate}>Baixar modelo JSON</Button>{canEdit && <label className="nlu-file-button">Importar JSON<input type="file" accept=".json,application/json" disabled={!canEdit} onChange={event => { void loadFile(event.target.files?.[0]); event.target.value = '' }} /></label>}</div></div>
+        <div className="nlu-toolbar"><div className="nlu-tabs" role="group" aria-label="Tipo de cadastro"><button type="button" disabled={busy} aria-pressed={tab === 'intents'} onClick={() => { setTab('intents'); setFilter(''); resetForm() }}>Intenções <span>{library.data.data.intents.length}</span></button><button type="button" disabled={busy} aria-pressed={tab === 'entities'} onClick={() => { setTab('entities'); setFilter(''); resetForm() }}>Entidades <span>{library.data.data.entities.length}</span></button></div><div className="nlu-import-actions"><Button variant="outline" onClick={downloadTemplate}>Baixar modelo JSON</Button>{canEdit && <label className="nlu-file-button">Importar JSON<input type="file" accept=".json,application/json" disabled={!canEdit} onChange={event => { void loadFile(event.target.files?.[0]); event.target.value = '' }} /></label>}</div></div>
         {preview && <section className="nlu-preview" aria-label="Prévia da importação"><h2>Prévia da importação</h2><p>{preview.intents.length} intenções e {preview.entities.length} entidades serão adicionadas. Nomes existentes não são substituídos.</p><p>{[...preview.intents.map(item => `#${item.name}`), ...preview.entities.map(item => `@${item.name}`)].join(' · ')}</p><div className="nlu-actions"><Button disabled={!canEdit} onClick={async () => { if (!library.data) return; try { const next = mergeLibrary(library.data.data, preview); if (await save(next)) setPreview(null) } catch { setError('O arquivo contém nomes já existentes ou ultrapassa os limites da biblioteca.') } }}>Confirmar importação</Button><Button variant="outline" disabled={busy} onClick={() => setPreview(null)}>Cancelar</Button></div></section>}
-        <div className="nlu-grid"><section className="nlu-panel"><div className="nlu-panel-heading"><div><h2>{tab === 'intents' ? 'Intenções' : 'Entidades'}</h2><p>{tab === 'intents' ? 'O que a pessoa deseja fazer.' : 'Informações identificadas na mensagem.'}</p></div></div>{entries.length === 0 ? <p className="nlu-empty">Nenhum item cadastrado ainda.</p> : <ul className="nlu-list">{entries.map(item => <li key={item.name}><div><strong>{tab === 'intents' ? '#' : '@'}{item.name}</strong><p>{'examples' in item ? `${item.examples.length} ${item.examples.length === 1 ? 'exemplo' : 'exemplos'}` : `${item.values.length} ${item.values.length === 1 ? 'valor' : 'valores'}`}</p>{'examples' in item ? item.examples.length > 0 && <p>{item.examples.join(' · ')}</p> : item.values.length > 0 && <p>{item.values.map(value => value.value).join(' · ')}</p>}</div>{canEdit && <div className="nlu-item-actions"><button type="button" className="text-link" aria-label={`Editar ${item.name}`} onClick={() => 'examples' in item ? editIntent(item) : editEntity(item)}>Editar</button><button type="button" className="text-link" aria-label={`Remover ${item.name}`} onClick={() => void remove(tab, item.name)}>Remover</button></div>}</li>)}</ul>}</section>
-          {permission.data && !project.data.archived && !portfolio.data.archived && <form className="nlu-panel nlu-form" onSubmit={event => void submit(event)}><h2>{editing ? 'Editar' : 'Adicionar'} {tab === 'intents' ? 'intenção' : 'entidade'}</h2>{editing && <p className="nlu-note">Alterar o nome não atualiza as condições dos nós existentes.</p>}<label>Nome<input aria-label="Nome" value={name} onChange={event => setName(event.target.value)} disabled={!canEdit} placeholder={tab === 'intents' ? 'segunda_via' : 'cidade'} maxLength={128} required /><span>Use letras, números e sublinhado, sem espaços.</span></label>{tab === 'intents' ? <label>Frases de exemplo<textarea aria-label="Frases de exemplo" value={examples} onChange={event => setExamples(event.target.value)} disabled={!canEdit} placeholder={'Quero a segunda via\nPreciso de outro boleto'} rows={5} /><span>Uma frase por linha.</span></label> : <><h3>Valores e sinônimos</h3>{values.map((value, index) => <div className="nlu-value" key={index}><label>Valor {index + 1}<input value={value.value} onChange={event => setValues(previous => previous.map((item, i) => i === index ? { ...item, value: event.target.value } : item))} disabled={!canEdit} maxLength={255} placeholder="São Paulo" /></label><label>Sinônimos do valor {index + 1}<textarea aria-label={`Sinônimos do valor ${index + 1}`} value={value.synonyms} onChange={event => setValues(previous => previous.map((item, i) => i === index ? { ...item, synonyms: event.target.value } : item))} disabled={!canEdit} rows={2} placeholder={'SP\nSampa'} /><span>Um sinônimo por linha.</span></label><button type="button" className="text-link" disabled={!canEdit} onClick={() => setValues(previous => previous.filter((_, i) => i !== index))}>Remover valor {index + 1}</button></div>)}</>}
-            <div className="nlu-actions">{tab === 'entities' && <Button type="button" variant="outline" disabled={!canEdit || values.length >= 200} onClick={() => setValues(previous => [...previous, { value: '', synonyms: '' }])}>Adicionar valor</Button>}<Button type="submit" disabled={!canEdit}>{busy ? 'Salvando...' : editing ? 'Salvar alterações' : 'Adicionar'}</Button>{editing && <Button type="button" variant="outline" disabled={busy} onClick={resetForm}>Cancelar edição</Button>}</div></form>}
+        <div className="nlu-grid"><section className="nlu-panel"><div className="nlu-panel-heading"><div><h2>{tab === 'intents' ? 'Intenções' : 'Entidades'}</h2><p>{tab === 'intents' ? 'O que a pessoa deseja fazer.' : 'Informações identificadas na mensagem.'}</p></div>{rawEntries.length > 0 && <input className="nlu-search" type="search" aria-label={tab === 'intents' ? 'Filtrar intenções' : 'Filtrar entidades'} placeholder={tab === 'intents' ? 'Filtrar intenções ou frases...' : 'Filtrar entidades ou valores...'} value={filter} onChange={event => setFilter(event.target.value)} />}</div>{entries.length === 0 ? <p className="nlu-empty">{rawEntries.length === 0 ? 'Nenhum item cadastrado ainda.' : 'Nenhum resultado para o filtro informado.'}</p> : <ul className="nlu-list">{entries.map(item => {
+          const isEditingItem = editing === item.name
+          const isIntent = 'examples' in item
+          const previewItems = isIntent ? item.examples : item.values.map(v => v.value)
+          const visiblePreview = previewItems.slice(0, 4)
+          const hiddenCount = previewItems.length - visiblePreview.length
+          return <li key={item.name} className={isEditingItem ? 'is-editing' : undefined}><div className="nlu-list-main"><div className="nlu-list-title"><span className={`nlu-token-badge ${isIntent ? 'is-intent' : 'is-entity'}`}>{isIntent ? '#' : '@'}{item.name}</span><span className="nlu-count-badge">{isIntent ? `${item.examples.length} ${item.examples.length === 1 ? 'exemplo' : 'exemplos'}` : `${item.values.length} ${item.values.length === 1 ? 'valor' : 'valores'}`}</span></div>{visiblePreview.length > 0 && <div className="nlu-tag-preview">{visiblePreview.map((text, idx) => <span key={idx}>{text}</span>)}{hiddenCount > 0 && <span className="is-more">+{hiddenCount}</span>}</div>}</div>{canEdit && <div className="nlu-item-actions"><button type="button" className="nlu-action-btn" aria-label={`Editar ${item.name}`} onClick={() => isIntent ? editIntent(item) : editEntity(item)}>Editar</button><button type="button" className="nlu-action-btn is-danger" aria-label={`Remover ${item.name}`} onClick={() => void remove(tab, item.name)}>Remover</button></div>}</li>
+        })}</ul>}</section>
+          {permission.data && !project.data.archived && !portfolio.data.archived && <form className="nlu-panel nlu-form nlu-editor-card" onSubmit={event => void submit(event)}>
+            <div className="nlu-editor-head">
+              <span className={`nlu-editor-icon ${tab === 'intents' ? 'is-intent' : 'is-entity'}`} aria-hidden="true">{tab === 'intents' ? '#' : '@'}</span>
+              <div>
+                <h2>{editing ? 'Editar' : 'Adicionar'} {tab === 'intents' ? 'intenção' : 'entidade'}</h2>
+                <p>{tab === 'intents' ? 'Defina o identificador e frases reais de exemplo.' : 'Cadastre os valores esperados e seus sinônimos.'}</p>
+              </div>
+            </div>
+            {editing && <p className="nlu-note">Alterar o nome não atualiza as condições dos nós existentes.</p>}
+            <label className="nlu-field">Nome<div className="nlu-prefix-input"><span aria-hidden="true">{tab === 'intents' ? '#' : '@'}</span><input aria-label="Nome" value={name} onChange={event => setName(event.target.value)} disabled={!canEdit} placeholder={tab === 'intents' ? 'segunda_via' : 'cidade'} maxLength={128} required /></div><span>Use letras, números e sublinhado, sem espaços.</span></label>
+            {tab === 'intents' ? <div className="nlu-chip-section">
+              <div className="nlu-chip-header"><label htmlFor="nlu-example-input">Frases de exemplo</label><span className="nlu-count-badge">{exampleChips.length} {exampleChips.length === 1 ? 'frase' : 'frases'}</span></div>
+              <div className="nlu-chip-input-row">
+                <input id="nlu-example-input" aria-label="Frases de exemplo" value={exampleDraft} onChange={event => setExampleDraft(event.target.value)} onKeyDown={event => {
+                  if (event.key === 'Enter') { event.preventDefault(); commitExampleDraft() }
+                }} onPaste={event => {
+                  const pasted = event.clipboardData.getData('text')
+                  if (/[\r\n]/.test(pasted)) { event.preventDefault(); commitExampleDraft(pasted) }
+                }} disabled={!canEdit} placeholder="Digite uma frase e pressione Enter..." />
+                <button type="button" className="nlu-chip-add-btn" disabled={!canEdit || !exampleDraft.trim()} onClick={() => commitExampleDraft()}>+ Incluir</button>
+              </div>
+              <span className="nlu-field-hint">Pressione Enter para adicionar uma frase ou cole várias linhas de uma vez.</span>
+              {exampleChips.length > 0 && <ul className="nlu-chip-list" aria-label="Frases adicionadas">{exampleChips.map((phrase, idx) => <li key={`${phrase}-${idx}`}><span>{phrase}</span><button type="button" disabled={!canEdit} aria-label={`Remover frase ${phrase}`} onClick={() => setExampleChips(previous => previous.filter((_, i) => i !== idx))}>×</button></li>)}</ul>}
+            </div> : <div className="nlu-values-section">
+              <div className="nlu-chip-header"><h3>Valores e sinônimos</h3><span className="nlu-count-badge">{values.length} {values.length === 1 ? 'valor' : 'valores'}</span></div>
+              {values.map((value, index) => <div className="nlu-value" key={index}>
+                <div className="nlu-value-head">
+                  <span className="nlu-value-num">#{index + 1}</span>
+                  <button type="button" className="nlu-action-btn is-danger" disabled={!canEdit || values.length === 1} aria-label={`Remover valor ${index + 1}`} onClick={() => setValues(previous => previous.filter((_, i) => i !== index))}>Remover</button>
+                </div>
+                <label className="nlu-field">Valor {index + 1}<input aria-label={`Valor ${index + 1}`} value={value.value} onChange={event => setValues(previous => previous.map((item, i) => i === index ? { ...item, value: event.target.value } : item))} disabled={!canEdit} maxLength={255} placeholder="Ex.: São Paulo" /></label>
+                <div className="nlu-chip-section">
+                  <label htmlFor={`nlu-syn-${index}`}>Sinônimos do valor {index + 1}</label>
+                  <div className="nlu-chip-input-row">
+                    <input id={`nlu-syn-${index}`} aria-label={`Sinônimos do valor ${index + 1}`} value={value.draft} onChange={event => setValues(previous => previous.map((item, i) => i === index ? { ...item, draft: event.target.value } : item))} onKeyDown={event => {
+                      if (event.key === 'Enter') { event.preventDefault(); commitSynonymDraft(index) }
+                    }} onPaste={event => {
+                      const pasted = event.clipboardData.getData('text')
+                      if (/[\r\n]/.test(pasted)) { event.preventDefault(); commitSynonymDraft(index, pasted) }
+                    }} disabled={!canEdit} placeholder="Ex.: SP, Sampa (Enter para incluir)" />
+                    <button type="button" className="nlu-chip-add-btn" disabled={!canEdit || !value.draft.trim()} onClick={() => commitSynonymDraft(index)}>+ Incluir</button>
+                  </div>
+                  {value.synonyms.length > 0 && <ul className="nlu-chip-list is-compact">{value.synonyms.map((syn, sIdx) => <li key={`${syn}-${sIdx}`}><span>{syn}</span><button type="button" disabled={!canEdit} aria-label={`Remover sinônimo ${syn}`} onClick={() => setValues(previous => previous.map((item, i) => i === index ? { ...item, synonyms: item.synonyms.filter((_, j) => j !== sIdx) } : item))}>×</button></li>)}</ul>}
+                </div>
+              </div>)}
+            </div>}
+            <div className="nlu-actions">{tab === 'entities' && <Button type="button" variant="outline" disabled={!canEdit || values.length >= 200} onClick={() => setValues(previous => [...previous, { value: '', synonyms: [], draft: '' }])}>+ Adicionar valor</Button>}<Button type="submit" disabled={!canEdit}>{busy ? 'Salvando...' : editing ? 'Salvar alterações' : 'Adicionar'}</Button>{editing && <Button type="button" variant="outline" disabled={busy} onClick={resetForm}>Cancelar edição</Button>}</div>
+          </form>}
         </div>
       </>}
     </>}
