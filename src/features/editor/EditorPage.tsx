@@ -347,21 +347,21 @@ export function EditorPage() {
           return <>
           <div className="source-picker editor-source-picker">
             {versions.isPending ? <span role="status">Carregando versões...</span> : versions.isError ? <span role="alert">Não foi possível carregar versões. <button className="text-link" onClick={() => void versions.refetch()}>Tentar novamente</button></span> : versions.data.content.length === 0 ? <span>Nenhuma versão encontrada.</span> : <label className="version-select-field"><span>Versão:</span><select aria-label="Versão do fluxo" value={activeVersionId ?? ''} disabled={saving || createManagedVersion.isPending} onChange={event => { if (event.target.value) void changeSource(event.target.value) }}>{versions.data.content.map(version => <option key={version.id} value={version.id}>{version.name || `Versão ${version.number}`}</option>)}</select></label>}
-            {canEditFlow && <Button variant="outline" disabled={saving || createManagedVersion.isPending} onClick={async () => {
+            {canEditFlow && <Button disabled={saving || createManagedVersion.isPending} onClick={async () => {
               if (dirty && !await confirm('Descartar as alterações não salvas na versão atual para abrir uma nova versão limpa?')) return
               setDiffOpen(false)
               setVersionFormError('')
               setVersionFormName(`Versão ${nextVersionNumber}`)
               setVersionFormMode('new')
             }}>Nova versão</Button>}
-            {canEditFlow && activeVersionId && <Button variant="outline" disabled={saving || createManagedVersion.isPending} onClick={async () => {
+            {canEditFlow && activeVersionId && <Button disabled={saving || createManagedVersion.isPending} onClick={async () => {
               if (dirty && !await confirm('Existem alterações não salvas na versão atual. A cópia será feita a partir da última versão salva. Continuar?')) return
               setDiffOpen(false)
               setVersionFormError('')
               setVersionFormName(`${activeVersion?.name || `Versão ${activeVersion?.number ?? ''}`.trim()} (cópia)`)
               setVersionFormMode('duplicate')
             }}>Duplicar versão</Button>}
-            {versions.data && versions.data.content.length >= 2 && <Button variant={diffOpen ? 'default' : 'outline'} disabled={saving || createManagedVersion.isPending} onClick={() => { setVersionFormMode(null); setDiffOpen(prev => !prev) }}>Comparar versões</Button>}
+            {versions.data && versions.data.content.length >= 2 && <Button disabled={saving || createManagedVersion.isPending} onClick={() => { setVersionFormMode(null); setDiffOpen(prev => !prev) }}>Comparar versões</Button>}
           </div>
           {diffOpen && versions.data && versions.data.content.length >= 2 && <VersionDiffPanel
             versions={versions.data.content}
