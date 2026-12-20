@@ -32,6 +32,10 @@ const documentSchema = z.object({ schemaVersion: z.literal(1), nodes: z.array(no
 type LocalData = z.infer<typeof dataSchema>
 type LocalNode = Node<LocalData>
 type LocalEdge = Edge
+type HistoryEntry = { nodes: LocalNode[]; edges: LocalEdge[]; contextVariables: Record<string, unknown> | undefined }
+function cloneSnapshot(nodes: LocalNode[], edges: LocalEdge[], contextVariables: Record<string, unknown> | undefined): HistoryEntry {
+  return structuredClone({ nodes, edges, contextVariables })
+}
 const defaultOutputId = '__tabula_default_output__'
 const conditionColors = { intent: '#4d7cff', entity: '#00c896', validation: '#a855f7', boolean: '#ffb020' }
 const conditionSymbols = { intent: '#', entity: '@', validation: '$', boolean: '' }
@@ -157,10 +161,15 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   const [expanded, setExpanded] = useState(false)
   const [exportOpen, setExportOpen] = useState(false)
   const exportCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const importInputRef = useRef<HTMLInputElement>(null)
   const initialized = useRef<typeof query.data>(undefined)
   const removingNode = useRef(false)
   const canvasRef = useRef<HTMLDivElement>(null)
   const exportingRef = useRef(false)
+  const pastRef = useRef<HistoryEntry[]>([])
+  const futureRef = useRef<HistoryEntry[]>([])
+  const lastHistoryRef = useRef<{ kind: 'discrete' | 'edit'; at: number }>({ kind: 'discrete', at: 0 })
+  const draggingRef = useRef(false)
   useEffect(() => () => { if (exportCloseTimer.current) clearTimeout(exportCloseTimer.current) }, [])
   const [flowInstance, setFlowInstance] = useState<ReactFlowInstance<LocalNode, LocalEdge> | null>(null)
   const mousePosition = useRef<{ x: number; y: number } | null>(null)
@@ -171,6 +180,45 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   const current = useRef({ editing, selected, selectedIds, selectedEdge, selectedEdgeIds, nodes, flowId, source })
   current.current = { editing, selected, selectedIds, selectedEdge, selectedEdgeIds, nodes, flowId, source }
   useDeleteNode(editing && (selectedIds.size > 0 || selected !== null || selectedEdge !== null || selectedEdgeIds.size > 0), () => { void removeSelected() }, true)
+  function resetHistory() { pastRef.current = []; futureRef.current = []; draggingRef.current = false }
+  function recordHistory(kind: 'discrete' | 'edit' = 'discrete') {
+    const now = Date.now()
+    if (kind === 'edit' && lastHistoryRef.current.kind === 'edit' && now - lastHistoryRef.current.at < 600) {
+      lastHistoryRef.current.at = now
+      return
+    }
+    lastHistoryRef.current = { kind, at: now }
+    pastRef.current = [...pastRef.current.slice(-49), cloneSnapshot(nodes, edges, contextVariables)]
+    futureRef.current = []
+  }
+  function undo() {
+    if (!editing || pastRef.current.length === 0) return
+    const previous = pastRef.current[pastRef.current.length - 1]
+    pastRef.current = pastRef.current.slice(0, -1)
+    futureRef.current = [...futureRef.current.slice(-49), cloneSnapshot(nodes, edges, contextVariables)]
+    lastHistoryRef.current = { kind: 'discrete', at: 0 }
+    setNodes(previous.nodes)
+    setEdges(previous.edges)
+    setContextVariables(previous.contextVariables)
+    setSelected(prev => prev && previous.nodes.some(node => node.id === prev) ? prev : null)
+    setSelectedEdge(prev => prev && previous.edges.some(edge => edge.id === prev) ? prev : null)
+    setSelectedIds(new Set()); setSelectedEdgeIds(new Set())
+    setDirty(true); setError(null)
+  }
+  function redo() {
+    if (!editing || futureRef.current.length === 0) return
+    const next = futureRef.current[futureRef.current.length - 1]
+    futureRef.current = futureRef.current.slice(0, -1)
+    pastRef.current = [...pastRef.current.slice(-49), cloneSnapshot(nodes, edges, contextVariables)]
+    lastHistoryRef.current = { kind: 'discrete', at: 0 }
+    setNodes(next.nodes)
+    setEdges(next.edges)
+    setContextVariables(next.contextVariables)
+    setSelected(prev => prev && next.nodes.some(node => node.id === prev) ? prev : null)
+    setSelectedEdge(prev => prev && next.edges.some(edge => edge.id === prev) ? prev : null)
+    setSelectedIds(new Set()); setSelectedEdgeIds(new Set())
+    setDirty(true); setError(null)
+  }
   useEffect(() => {
     if (query.data && query.data !== initialized.current) {
       initialized.current = query.data
@@ -180,6 +228,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
       setContextVariables(query.data.document.variables)
       setResourcePanel(null)
       setDirty(false); setConflict(false); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); clipboard.current = null
+      resetHistory()
     }
   }, [query.data])
   useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange])
@@ -197,10 +246,22 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   useBeforeUnload(useCallback(event => { if (dirty) { event.preventDefault(); event.returnValue = '' } }, [dirty]))
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (!editing || !query.data || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.defaultPrevented || document.querySelector('dialog[open]')) return
+      if (!editing || !query.data || !(event.ctrlKey || event.metaKey) || event.altKey || event.defaultPrevented || document.querySelector('dialog[open]')) return
       const target = event.target
-      if (!(target instanceof Element) || !canvasRef.current?.contains(target) || target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return
+      if (target instanceof Element && target.closest('input:not([type="file"]):not([type="checkbox"]):not([type="button"]):not([type="submit"]), textarea, select, [contenteditable]:not([contenteditable="false"])')) return
       const key = event.key.toLowerCase()
+      if (key === 'z' && !event.shiftKey) {
+        event.preventDefault()
+        undo()
+        return
+      }
+      if ((key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey)) {
+        event.preventDefault()
+        redo()
+        return
+      }
+      if (event.shiftKey) return
+      if (!(target instanceof Element) || !canvasRef.current?.contains(target)) return
       if (key === 'a') {
         event.preventDefault()
         setSelectedIds(new Set(nodes.map(node => node.id))); setSelectedEdgeIds(new Set(edges.map(edge => edge.id))); setSelected(null); setSelectedEdge(null)
@@ -211,6 +272,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
         clipboard.current = copySelection(nodes, edges, ids); pasteCount.current = 0
       } else if (key === 'v' && clipboard.current?.nodes.length) {
         event.preventDefault()
+        recordHistory('discrete')
         const copy = pasteSelection(clipboard.current, 40 * ++pasteCount.current)
         const roots = copy.nodes.filter(node => !node.parentId)
         if (flowInstance && mousePosition.current && roots.length) {
@@ -227,12 +289,17 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
     }
     document.addEventListener('keydown', onKeyDown)
     return () => document.removeEventListener('keydown', onKeyDown)
-  }, [editing, query.data, nodes, edges, selectedIds, selected, flowInstance])
+  }, [editing, query.data, nodes, edges, contextVariables, selectedIds, selected, flowInstance])
   function changeNodes(changes: NodeChange<LocalNode>[]) {
     const selection = changes.filter(item => item.type === 'select')
     if (selection.some(item => item.type === 'select' && item.selected && item.id !== selected)) setSelected(null)
     if (selection.length) setSelectedIds(previous => { const next = new Set(previous); selection.forEach(item => { if (item.type === 'select') { if (item.selected) next.add(item.id); else next.delete(item.id) } }); return next })
     if (!editing) return
+    if (changes.some(item => item.type === 'position' && item.dragging === true)) {
+      if (!draggingRef.current) { recordHistory('discrete'); draggingRef.current = true }
+    } else if (changes.some(item => item.type === 'position' && item.dragging === false)) {
+      draggingRef.current = false
+    }
     const aligned = alignNodes(changes, nodes)
     setLines({ horizontal: aligned.horizontal, vertical: aligned.vertical })
     setNodes(previous => applyNodeChanges(aligned.changes.filter(item => item.type !== 'remove' && item.type !== 'select'), previous))
@@ -247,6 +314,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   }
   function connect(connection: Connection) {
     if (!editing || !connection.sourceHandle) return
+    recordHistory('discrete')
     if (connection.sourceHandle === defaultOutputId) {
       setNodes(previous => previous.map(node => node.id === connection.source && !node.data.outputs?.length
         ? { ...node, data: { ...node.data, outputs: [{ id: defaultOutputId, name: 'Saída' }] } } : node))
@@ -258,6 +326,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   }
   function updateData(patch: Partial<LocalData>) {
     if (!editing || !selected) return
+    recordHistory('edit')
     setNodes(previous => previous.map(node => node.id === selected ? { ...node, data: { ...node.data, ...patch } } : node))
     setDirty(true)
   }
@@ -270,6 +339,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
       const state = current.current
       if (!state.editing || state.selected !== id || state.flowId !== flowId || state.source !== source || !state.nodes.some(node => node.id === id)) return
       if (state.nodes.some(node => node.parentId === id)) { setError('Este nó contém outros nós. Remova os nós filhos antes de removê-lo.'); return }
+      recordHistory('discrete')
       setNodes(previous => previous.filter(node => node.id !== id))
       setEdges(previous => previous.filter(edge => edge.source !== id && edge.target !== id))
       setSelected(null); setSelectedIds(new Set()); setDirty(true); setError(null)
@@ -290,6 +360,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
       const state = current.current
       if (!state.editing || state.flowId !== flowId || state.source !== source || state.selectedEdge !== edgeId || state.selectedIds.size !== selectedIds.size || [...selectedIds].some(id => !state.selectedIds.has(id)) || state.selectedEdgeIds.size !== selectedEdgeIds.size || [...selectedEdgeIds].some(id => !state.selectedEdgeIds.has(id))) return
       if (state.nodes.some(node => node.parentId && ids.has(node.parentId) && !ids.has(node.id))) { setError('Este módulo contém nós não selecionados. Selecione-os antes de removê-lo.'); return }
+      recordHistory('discrete')
       setNodes(previous => previous.filter(node => !ids.has(node.id)))
       setEdges(previous => previous.filter(edge => !edgeIds.has(edge.id) && !ids.has(edge.source) && !ids.has(edge.target)))
       setSelected(null); setSelectedIds(new Set()); setSelectedEdge(null); setSelectedEdgeIds(new Set()); setDirty(true); setError(null)
@@ -328,6 +399,29 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch {
       setError('Não foi possível exportar o canvas. Tente novamente.')
+    }
+  }
+  async function importCanvasFile(file: File) {
+    if (!editing) return
+    try {
+      const text = await file.text()
+      const raw: unknown = JSON.parse(text)
+      const parsed = documentSchema.safeParse(raw)
+      if (!parsed.success || parsed.data.ibm !== undefined) {
+        setError('Arquivo JSON inválido ou incompatível com o formato do canvas.')
+        return
+      }
+      if ((nodes.length > 0 || edges.length > 0) && !await confirm('Substituir o canvas atual pelo fluxo importado? Você poderá desfazer com Ctrl+Z ou descartar sem salvar.')) return
+      recordHistory('discrete')
+      setNodes(parsed.data.nodes)
+      setEdges(parsed.data.edges)
+      setViewport(parsed.data.viewport)
+      setContextVariables(parsed.data.variables)
+      setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); setResourcePanel(null)
+      setDirty(true); setError(null)
+      if (flowInstance) void flowInstance.setViewport(parsed.data.viewport, { duration: 0 })
+    } catch {
+      setError('Não foi possível ler o arquivo JSON. Verifique se o conteúdo está válido.')
     }
   }
   async function exportPng() {
@@ -377,6 +471,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
       initialized.current = result.data
       setNodes(result.data.document.nodes); setEdges(result.data.document.edges); setViewport(result.data.document.viewport); setContextVariables(result.data.document.variables)
       setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); setResourcePanel(null); setDirty(false); setConflict(false); setError(null); clipboard.current = null
+      resetHistory()
     } catch (cause) {
       setError(cause instanceof Error && !(cause instanceof ApiError) && !(cause instanceof TypeError) ? cause.message : errorMessage(cause))
     } finally { setBusy(false) }
@@ -407,6 +502,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
     const oldModule = modules.find(item => item.id === node?.parentId)
     const nextModule = modules.find(item => item.id === moduleId)
     if (!node || node.type === 'group' || (node.parentId && !oldModule) || (moduleId && !nextModule)) return
+    recordHistory('discrete')
     const position = oldModule ? { x: node.position.x + oldModule.position.x, y: node.position.y + oldModule.position.y } : node.position
     const count = nodes.filter(item => item.parentId === moduleId && item.id !== nodeId).length
     setNodes(previous => previous.map(item => {
@@ -431,6 +527,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   function toggleEdgeFallback(edgeId: string, enabled: boolean) {
     const target = edges.find(edge => edge.id === edgeId)
     if (!editing || !target) return
+    recordHistory('discrete')
     setEdges(previous => previous.map(edge => {
       if (edge.id === edgeId) {
         const nextData = { ...(edge.data ?? {}) }
@@ -457,7 +554,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   return <>
     {!canEdit && <p className="notice" role="status">Edição indisponível: o fluxo ou projeto pode estar arquivado, ou sua conta não possui permissão de edição.</p>}
     {canEdit && source && !managed && <p className="notice" role="status">Esta versão legada é somente leitura. A edição ocorre no rascunho do fluxo.</p>}
-    <div className={`canvas-workspace canvas-workspace-local${expanded ? ' canvas-workspace-expanded' : ''}`} data-theme={theme}><div className="canvas-toolbar"><div className="canvas-heading"><div><h2>{[projectName, flowName].filter(Boolean).join(' · ')}</h2></div></div><div className="canvas-actions">{dirty && <span className="canvas-dirty" role="status"><span aria-hidden="true" /> Não salvo</span>}<Button disabled={!editing || !dirty} onClick={() => void save()}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M5 4h12l3 3v13H4V4h1Zm3 0v5h8V4M8 20v-7h8v7" /></svg><span className="btn-label">{busy ? 'Salvando...' : 'Salvar'}</span></Button><div className="export-menu" onMouseEnter={openExportMenu} onMouseLeave={scheduleExportClose}><Button variant="outline" disabled={!query.data || busy} aria-haspopup="menu" aria-expanded={exportOpen} onClick={openExportMenu}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" /></svg><span className="btn-label">Exportar</span></Button>{exportOpen && <div className="export-dropdown" role="menu"><button type="button" role="menuitem" onClick={() => { closeExportMenu(); exportCanvas() }}>JSON</button><button type="button" role="menuitem" disabled={!query.data || busy} onClick={() => { closeExportMenu(); void exportPng() }}>PNG</button></div>}</div><Button variant="outline" aria-pressed={theme === 'dark'} onClick={toggle} title={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'}>{theme === 'light' ? <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg> : <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>}<span className="btn-label">{theme === 'light' ? 'Escuro' : 'Claro'}</span></Button><Button variant="outline" aria-pressed={expanded} onClick={() => setExpanded(current => !current)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d={expanded ? 'M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5' : 'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5'} /></svg><span className="btn-label">{expanded ? 'Reduzir' : 'Ampliar'}</span></Button></div></div>
+    <div className={`canvas-workspace canvas-workspace-local${expanded ? ' canvas-workspace-expanded' : ''}`} data-theme={theme}><div className="canvas-toolbar"><div className="canvas-heading"><div><h2>{[projectName, flowName].filter(Boolean).join(' · ')}</h2></div></div><div className="canvas-actions">{dirty && <span className="canvas-dirty" role="status"><span aria-hidden="true" /> Não salvo</span>}<Button disabled={!editing || !dirty} onClick={() => void save()}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M5 4h12l3 3v13H4V4h1Zm3 0v5h8V4M8 20v-7h8v7" /></svg><span className="btn-label">{busy ? 'Salvando...' : 'Salvar'}</span></Button><input ref={importInputRef} type="file" accept="application/json,.json" hidden aria-label="Importar arquivo JSON do fluxo" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importCanvasFile(file) }} /><Button variant="outline" disabled={!editing || !query.data} title="Importar fluxo JSON" onClick={() => importInputRef.current?.click()}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 15V3m-4 4 4-4 4 4M4 17v3h16v-3" /></svg><span className="btn-label">Importar</span></Button><div className="export-menu" onMouseEnter={openExportMenu} onMouseLeave={scheduleExportClose}><Button variant="outline" disabled={!query.data || busy} aria-haspopup="menu" aria-expanded={exportOpen} onClick={openExportMenu}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" /></svg><span className="btn-label">Exportar</span></Button>{exportOpen && <div className="export-dropdown" role="menu"><button type="button" role="menuitem" onClick={() => { closeExportMenu(); exportCanvas() }}>JSON</button><button type="button" role="menuitem" disabled={!query.data || busy} onClick={() => { closeExportMenu(); void exportPng() }}>PNG</button></div>}</div><Button variant="outline" aria-pressed={theme === 'dark'} onClick={toggle} title={theme === 'light' ? 'Ativar tema escuro' : 'Ativar tema claro'}>{theme === 'light' ? <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" /></svg> : <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>}<span className="btn-label">{theme === 'light' ? 'Escuro' : 'Claro'}</span></Button><Button variant="outline" aria-pressed={expanded} onClick={() => setExpanded(current => !current)}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d={expanded ? 'M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5' : 'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5'} /></svg><span className="btn-label">{expanded ? 'Reduzir' : 'Ampliar'}</span></Button></div></div>
       {query.isPending ? <div className="canvas-stage canvas-loading-stage" role="status"><div className="canvas-loading-card"><span className="canvas-loading-spinner" aria-hidden="true" /><span>Carregando canvas...</span></div></div> : query.isError && !query.data ? <div className="panel canvas-error"><p role="alert">{!source && query.error instanceof ApiError && query.error.status === 404 && query.error.problem?.code === 'DRAFT_NOT_FOUND' ? `Este fluxo ainda não possui rascunho. Selecione uma versão pronta acima para visualizá-la${canEdit ? ' e iniciar o rascunho' : ''}.` : query.error instanceof ApiError ? errorMessage(query.error) : query.error.message}</p><Button onClick={() => void query.refetch()}>Tentar novamente</Button></div> : query.data && <>
         {error && <p className="error-box" role="alert">{error}</p>}
         {conflict && <Button variant="outline" disabled={busy} onClick={() => void reload()}>Descartar alterações e recarregar</Button>}
@@ -468,12 +565,14 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
           setWait: (id, wait) => {
             const node = nodes.find(item => item.id === id)
             if (!editing || !node || (node.type !== 'text' && node.type !== 'generative' && node.type !== 'question') || (node.data.waitForUserInput !== undefined && typeof node.data.waitForUserInput !== 'boolean')) return
+            recordHistory('discrete')
             setNodes(previous => previous.map(item => item.id === id ? { ...item, data: { ...item.data, waitForUserInput: wait } } : item))
             setDirty(true)
           },
           remove: id => { setSelected(id); setSelectedIds(new Set([id])); setSelectedEdge(null); setSelectedEdgeIds(new Set()); void removeNode(id) },
           renameOutput: (id, outputId, name) => {
             if (!editing) return
+            recordHistory('edit')
             setNodes(previous => previous.map(node => {
               if (node.id !== id || node.type !== 'options') return node
               const outputs = node.data.outputs?.length ? node.data.outputs : [{ id: defaultOutputId, name: 'Continuar' }]
@@ -483,6 +582,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
           },
           addOutput: id => {
             if (!editing) return
+            recordHistory('discrete')
             setNodes(previous => previous.map(node => {
               if (node.id !== id || node.type !== 'options') return node
               const outputs = node.data.outputs?.length ? node.data.outputs : [{ id: defaultOutputId, name: 'Continuar' }]
@@ -492,11 +592,13 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
           },
         }}><div className="canvas-stage"><CanvasMenu local canCreate={editing} onCreateModule={() => {
           if (!editing) return
+          recordHistory('discrete')
           const id = crypto.randomUUID()
           setNodes(previous => [{ id, type: 'group', position: { x: 80 + modules.length * 40, y: 80 + modules.length * 40 }, style: { width: 540, height: 300 }, data: { label: 'Novo módulo', module: true } }, ...previous])
           setResourcePanel(null); setSelected(id); setSelectedIds(new Set([id])); setSelectedEdge(null); setDirty(true)
         }} onShowModules={() => showResources('modules')} onShowVariables={() => showResources('variables')} onAddVariable={() => showResources('addVariable')} onCreate={type => {
           if (!editing) return
+          recordHistory('discrete')
           const index = nodes.length
           const label = type === 'text' ? 'Padrão' : type === 'options' ? 'Opções' : visualLabels[type]
           const outputNames = type === 'options' ? ['Opção 1', 'Opção 2', 'Opção 3'] : ['Saída']
@@ -505,8 +607,8 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
           <div ref={canvasRef} className="flow-canvas" aria-label="Canvas do diagrama" tabIndex={0} onPointerDown={event => { if (event.target instanceof Element && event.target.classList.contains('react-flow__pane')) canvasRef.current?.focus({ preventScroll: true }) }} onMouseMove={event => { mousePosition.current = { x: event.clientX, y: event.clientY } }}><ReactFlow colorMode={theme} onInit={setFlowInstance} nodes={nodes.map(node => ({ ...node, selected: selectedIds.has(node.id) || node.id === selected }))} edges={renderedEdges} nodeTypes={localTypes} edgeTypes={canvasEdgeTypes} onNodesChange={changeNodes} onEdgesChange={changeEdges} onConnect={connect} onNodeClick={(event, node) => { setResourcePanel(null); if (!event.shiftKey && !event.ctrlKey && !event.metaKey) { setSelected(currentSelected => currentSelected === node.id ? null : node.id); setSelectedIds(new Set([node.id])); setSelectedEdge(null); setSelectedEdgeIds(new Set()) } else { setSelected(null); setSelectedEdge(null) } if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true }) }} onEdgeClick={(_, edge) => { setResourcePanel(null); setSelected(null); setSelectedIds(new Set()); setSelectedEdge(edge.id); setSelectedEdgeIds(new Set([edge.id])) }} onPaneClick={() => { setResourcePanel(null); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); canvasRef.current?.focus({ preventScroll: true }) }} selectionOnDrag panOnDrag={[1, 2]} nodesDraggable={editing} nodesConnectable={editing} elementsSelectable deleteKeyCode={null} defaultViewport={query.data.document.viewport} minZoom={0.01} maxZoom={100} onMoveEnd={(_, next) => { if (!exportingRef.current && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) setViewport(next) }}><Background color={theme === 'dark' ? '#29292e' : '#c7ccd6'} gap={16} size={1} /><Controls /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'group' ? '#7c4dff' : nodeColor(node.data, node.type)} maskColor={theme === 'dark' ? 'rgba(9, 9, 11, 0.65)' : 'rgba(22, 40, 77, 0.08)'} /><AlignmentLines horizontal={lines.horizontal} vertical={lines.vertical} /></ReactFlow>{managed
             ? <RuntimeChat projectId={projectId ?? null} flowId={flowId} versionId={source} versionRevision={initialized.current?.revision ?? null} canvas={(initialized.current?.document ?? null) as RuntimeCanvas | null} ready={runtimeReady} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPendingChange={setChatBusy} />
             : <LocalChat nodes={nodes} edges={edges} initialContext={contextVariables} flowId={flowId} versionId={source} versionRevision={null} canvasDirty={dirty} ready={!!query.data} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPersistencePending={setChatBusy} />}</div>
-          <CanvasResources open={resourcePanel !== null} panel={activeResourcePanel} variables={contextVariables ?? {}} modules={modules.map(module => ({ id: module.id, label: module.data.label || 'Módulo' }))} editing={editing} onClose={() => setResourcePanel(null)} onVariablesChange={next => { if (!editing) return; setContextVariables(next); setDirty(true) }} onSelectModule={id => { setResourcePanel(null); setSelected(id); setSelectedIds(new Set([id])) }} />
-          <aside ref={inspectorOpen ? inspectorRef : undefined} className={`canvas-inspector node-inspector${inspectorOpen ? ' is-open' : ''}`} aria-label="Detalhes do nó" aria-hidden={!inspectorOpen || undefined} onKeyDown={event => { if (inspectorOpen && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) } }}><div className="inspector-heading"><h3>{inspectorEdge ? 'Conexão selecionada' : 'Editar nó'}</h3><button type="button" className="inspector-close" aria-label="Fechar detalhes do nó" tabIndex={inspectorOpen ? 0 : -1} onClick={() => { setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) }}>×</button></div>{inspectorEdge ? <>{inspectorEdgeObj && <><label className="canvas-checkbox"><input type="checkbox" disabled={!editing} checked={inspectorEdgeObj.data?.isFallback === true} onChange={event => toggleEdgeFallback(inspectorEdgeObj.id, event.target.checked)} /> Conexão de fallback</label><p className="inspector-note">Usada quando nenhuma outra saída do nó de origem corresponder (máximo 1 por nó).</p></>}<Button disabled={!editing} variant="outline" onClick={async () => { const id = inspectorEdge; if (!await confirm('Remover esta conexão?')) return; const state = current.current; if (!state.editing || state.selectedEdge !== id || state.flowId !== flowId || state.source !== source) return; setEdges(previous => previous.filter(edge => edge.id !== id)); setSelectedEdge(null); setSelectedEdgeIds(new Set()); setDirty(true) }}>Remover conexão</Button></> : inspectorNode && <>
+          <CanvasResources open={resourcePanel !== null} panel={activeResourcePanel} variables={contextVariables ?? {}} modules={modules.map(module => ({ id: module.id, label: module.data.label || 'Módulo' }))} editing={editing} onClose={() => setResourcePanel(null)} onVariablesChange={next => { if (!editing) return; recordHistory('edit'); setContextVariables(next); setDirty(true) }} onSelectModule={id => { setResourcePanel(null); setSelected(id); setSelectedIds(new Set([id])) }} />
+          <aside ref={inspectorOpen ? inspectorRef : undefined} className={`canvas-inspector node-inspector${inspectorOpen ? ' is-open' : ''}`} aria-label="Detalhes do nó" aria-hidden={!inspectorOpen || undefined} onKeyDown={event => { if (inspectorOpen && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) } }}><div className="inspector-heading"><h3>{inspectorEdge ? 'Conexão selecionada' : 'Editar nó'}</h3><button type="button" className="inspector-close" aria-label="Fechar detalhes do nó" tabIndex={inspectorOpen ? 0 : -1} onClick={() => { setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) }}>×</button></div>{inspectorEdge ? <>{inspectorEdgeObj && <><label className="canvas-checkbox"><input type="checkbox" disabled={!editing} checked={inspectorEdgeObj.data?.isFallback === true} onChange={event => toggleEdgeFallback(inspectorEdgeObj.id, event.target.checked)} /> Conexão de fallback</label><p className="inspector-note">Usada quando nenhuma outra saída do nó de origem corresponder (máximo 1 por nó).</p></>}<Button disabled={!editing} variant="outline" onClick={async () => { const id = inspectorEdge; if (!await confirm('Remover esta conexão?')) return; const state = current.current; if (!state.editing || state.selectedEdge !== id || state.flowId !== flowId || state.source !== source) return; recordHistory('discrete'); setEdges(previous => previous.filter(edge => edge.id !== id)); setSelectedEdge(null); setSelectedEdgeIds(new Set()); setDirty(true) }}>Remover conexão</Button></> : inspectorNode && <>
             {inspectorNode.type !== 'group' && (selectedIsFallbackNode
               ? <><label>Condição de entrada<input value="Fallback" disabled readOnly /></label><p className="inspector-note">Condição fixa para nós ligados exclusivamente por uma conexão de fallback.</p></>
               : <><label>Condição de entrada<select disabled={!editing} value={conditionType(inspectorNode.data)} onChange={event => {

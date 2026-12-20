@@ -680,4 +680,45 @@ describe('canvas local com API fixture', () => {
     await user.click(screen.getByRole('button', { name: 'Início' }))
     expect(screen.getByLabelText('Resposta')).toHaveValue('Olá')
   })
+
+  it('desfaz e refaz ações no canvas via atalhos Ctrl+Z e Ctrl+Y', async () => {
+    setup(vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/draft') && init.method === 'GET') return response(initial, 200, { ETag: '"1"' })
+      throw new Error(`Rota inesperada: ${url}`)
+    }))
+    const user = userEvent.setup()
+    await screen.findByTestId('local-canvas')
+    const menu = screen.getByRole('complementary', { name: 'Menu do diagrama' })
+    await user.click(within(menu).getByRole('button', { name: 'Padrão' }))
+    expect(screen.getByRole('button', { name: 'Padrão', pressed: false })).toBeInTheDocument()
+    await user.keyboard('{Control>}z{/Control}')
+    expect(screen.queryByRole('button', { name: 'Padrão', pressed: false })).not.toBeInTheDocument()
+    await user.keyboard('{Control>}y{/Control}')
+    expect(screen.getByRole('button', { name: 'Padrão', pressed: false })).toBeInTheDocument()
+  })
+
+  it('importa fluxo JSON válido com confirmação e permite desfazer com Ctrl+Z', async () => {
+    setup(vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/draft') && init.method === 'GET') return response(initial, 200, { ETag: '"1"' })
+      throw new Error(`Rota inesperada: ${url}`)
+    }))
+    const user = userEvent.setup()
+    await screen.findByTestId('local-canvas')
+    const fileInput = screen.getByLabelText('Importar arquivo JSON do fluxo') as HTMLInputElement
+    const imported = {
+      schemaVersion: 1,
+      nodes: [{ id: 'imp1', type: 'text', position: { x: 10, y: 20 }, data: { label: 'Importado', text: 'Oi!' } }],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+      variables: { origem: 'json' },
+    }
+    const file = new File([JSON.stringify(imported)], 'fluxo.json', { type: 'application/json' })
+    await user.upload(fileInput, file)
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirmar' }))
+    expect(await screen.findByRole('button', { name: 'Importado' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Início' })).not.toBeInTheDocument()
+    await user.keyboard('{Control>}z{/Control}')
+    expect(screen.getByRole('button', { name: 'Início' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Importado' })).not.toBeInTheDocument()
+  })
 })

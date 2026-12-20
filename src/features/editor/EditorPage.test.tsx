@@ -165,7 +165,7 @@ describe('canvas com React Flow simulado e API fixture', () => {
     await user.click(await screen.findByRole('button', { name: 'Criar rascunho desta versão' }))
     await user.click(screen.getByRole('button', { name: 'Confirmar' }))
     await waitFor(() => expect(window.location.search).toBe(''))
-    expect(await screen.findByRole('button', { name: 'Texto Padrão' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Padrão' })).toBeEnabled()
     const call = fetchMock.mock.calls.find(item => item[0].endsWith('/draft') && item[1].method === 'POST')
     expect(JSON.parse(String(call?.[1].body))).toEqual({ versionId: 'v1' })
     expect(fetchMock.mock.calls.some(item => item[0].includes('/diagram') || item[0].endsWith('/layout'))).toBe(false)
@@ -181,7 +181,7 @@ describe('canvas com React Flow simulado e API fixture', () => {
     await user.click(await screen.findByRole('button', { name: 'Criar rascunho desta versão' }))
     await user.click(screen.getByRole('button', { name: 'Confirmar' }))
     await waitFor(() => expect(window.location.search).toBe(''))
-    expect(await screen.findByRole('button', { name: 'Texto Padrão' })).toBeEnabled()
+    expect(await screen.findByRole('button', { name: 'Padrão' })).toBeEnabled()
     expect(fetchMock.mock.calls.some(call => call[0].includes('/diagram') || call[0].endsWith('/layout'))).toBe(false)
   })
 
@@ -190,7 +190,7 @@ describe('canvas com React Flow simulado e API fixture', () => {
     const user = userEvent.setup()
     render(<App />)
     expect(await screen.findByText('Diagrama sem nós')).toBeInTheDocument()
-    await user.click(within(screen.getByRole('complementary', { name: 'Menu do diagrama' })).getByRole('button', { name: 'Nó de opções' }))
+    await user.click(within(screen.getByRole('complementary', { name: 'Menu do diagrama' })).getByRole('button', { name: 'Opções' }))
     expect(screen.queryByText('Diagrama sem nós')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^Selecionar visual:/ })).toBeInTheDocument()
   })
@@ -203,7 +203,7 @@ describe('canvas com React Flow simulado e API fixture', () => {
     const menu = await screen.findByRole('complementary', { name: 'Menu do diagrama' })
     expect(within(menu).getByRole('heading', { name: 'Nós' })).toBeInTheDocument()
     expect(within(menu).queryByRole('button', { name: 'Resposta Generativa' })).not.toBeInTheDocument()
-    for (const name of ['Padrão', 'Nó de opções']) await user.click(within(menu).getByRole('button', { name }))
+    for (const name of ['Padrão', 'Opções']) await user.click(within(menu).getByRole('button', { name }))
     for (const label of ['Módulos', 'Templates', 'Variáveis de contexto']) expect(within(menu).getByText(label)).toBeInTheDocument()
     expect(screen.getByText('Layout não salvo')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Salvar layout' }))
@@ -244,7 +244,7 @@ describe('canvas com React Flow simulado e API fixture', () => {
     vi.stubGlobal('fetch', fixture())
     render(<App />)
     menu = await screen.findByRole('complementary', { name: 'Menu do diagrama' })
-    expect(within(menu).getByRole('button', { name: 'Nó de opções' })).toBeDisabled()
+    expect(within(menu).getByRole('button', { name: 'Opções' })).toBeDisabled()
   })
 
   it('reabre e remove um nó visual salvo sem remover os nós IBM', async () => {
@@ -531,5 +531,35 @@ describe('canvas com React Flow simulado e API fixture', () => {
     const call = fetchMock.mock.calls.find(call => call[1].method === 'PATCH')!
     expect(new Headers(call[1].headers).get('If-Match')).toBe('"1"')
     expect(JSON.parse(String(call[1].body))).toEqual({ nodeId: 'ibm', title: 'Novo titulo', textEdits: [{ responseIndex: 0, valueIndex: 0, text: 'Nova resposta' }] })
+  })
+
+  it('duplica uma versão gerenciada e abre a nova cópia automaticamente', async () => {
+    const versionsList = [{ id: 'v1', flowId: 'f1', number: 1, name: 'Versão 1', revision: 1, createdAt: '' }]
+    const fallback = fixture({ managed: true })
+    const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.includes('/flows/f1/versions?')) return json(page(versionsList))
+      if (url.endsWith('/flows/f1/editor-versions') && init.method === 'POST') {
+        const body = JSON.parse(String(init.body))
+        const created = { id: 'v2', flowId: 'f1', number: 2, name: body.name, revision: 1, createdAt: '' }
+        versionsList.push(created)
+        return json(created, 201, { ETag: '"1"' })
+      }
+      if (url.endsWith('/versions/v2')) return json({ id: 'v2', flowId: 'f1', revision: 1 })
+      if (url.endsWith('/versions/v2/canvas')) return json({ schemaVersion: 1, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, 200, { ETag: '"1"' })
+      return fallback(url, init)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Duplicar versão' }))
+    const input = screen.getByLabelText('Nome da nova versão')
+    expect(input).toHaveValue('Versão 1 (cópia)')
+    await user.clear(input)
+    await user.type(input, 'Versão 2')
+    await user.click(screen.getByRole('button', { name: 'Criar cópia' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(call => call[0].endsWith('/flows/f1/editor-versions') && call[1]?.method === 'POST')).toBe(true))
+    const postCall = fetchMock.mock.calls.find(call => call[0].endsWith('/flows/f1/editor-versions') && call[1]?.method === 'POST')!
+    expect(JSON.parse(String(postCall[1]?.body))).toEqual({ name: 'Versão 2', sourceVersionId: 'v1' })
+    expect(await screen.findByRole('button', { name: 'Versão 2' })).toBeInTheDocument()
   })
 })

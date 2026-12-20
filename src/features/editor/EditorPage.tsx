@@ -264,6 +264,9 @@ export function EditorPage() {
   const [page, setPage] = useState(0)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [duplicateOpen, setDuplicateOpen] = useState(false)
+  const [duplicateName, setDuplicateName] = useState('')
+  const [duplicateError, setDuplicateError] = useState('')
   const flow = useQuery({ queryKey: ['flow', flowId], queryFn: async ({ signal }) => (await request<Flow>(`/flows/${encodeURIComponent(flowId)}`, { signal })).data })
   const localFlow = useQuery({ queryKey: ['local-flow-check', flowId, flow.data?.editorManaged, flow.data?.targetId], enabled: !!flow.data, queryFn: ({ signal }) => isLocalFlow(flow.data!, signal) })
   const project = useQuery({ queryKey: ['project', flow.data?.projectId], enabled: !!flow.data, queryFn: async ({ signal }) => (await request<Project>(`/projects/${encodeURIComponent(flow.data!.projectId)}`, { signal })).data })
@@ -284,6 +287,24 @@ export function EditorPage() {
       setSource(null)
     },
     onError: error => { if (error instanceof ApiError && error.status === 409) void draft.refetch() },
+  })
+  const duplicateVersion = useMutation({
+    mutationFn: async ({ name, sourceVersionId }: { name: string; sourceVersionId: string }) =>
+      (await request<Version>(`/flows/${encodeURIComponent(flowId)}/editor-versions`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify({ name, sourceVersionId }),
+      })).data,
+    onSuccess: async created => {
+      await queryClient.invalidateQueries({ queryKey: ['versions', flowId] })
+      setDuplicateOpen(false)
+      setDuplicateName('')
+      setDuplicateError('')
+      setDirty(false)
+      setSearchParams(previous => { const params = new URLSearchParams(previous); params.set('version', created.id); return params }, { replace: true })
+      setSource(created.id)
+    },
+    onError: error => { setDuplicateError(errorMessage(error)) },
   })
   const blocker = useBlocker(({ currentLocation, nextLocation }) => (dirty || saving || startDraft.isPending) && (currentLocation.pathname !== nextLocation.pathname))
   const blockerRef = useRef(blocker)
@@ -316,10 +337,34 @@ export function EditorPage() {
     {flow.isPending || (!!flow.data && (project.isPending || localFlow.isPending)) ? <div className="canvas-workspace"><div className="canvas-stage canvas-loading-stage" role="status"><div className="canvas-loading-card"><span className="canvas-loading-spinner" aria-hidden="true" /><span>Carregando fluxo...</span></div></div></div> : flow.isError || project.isError || localFlow.isError ? <div className="panel"><p role="alert">{errorMessage(flow.error || project.error || localFlow.error)}</p><Button variant="outline" onClick={() => { if (flow.isError) void flow.refetch(); if (project.isError) void project.refetch(); if (localFlow.isError) void localFlow.refetch() }}>Tentar novamente</Button></div> : !localFlow.data ? <div className="panel"><p>Este fluxo não está disponível nesta interface.</p></div> : <>
       <div className="editor-heading"><div><p className="eyebrow">DIAGRAMA · {flow.data.type}</p><h1>{flow.data.name}</h1><p className="muted">{flow.data.type === 'LOCAL' ? 'Visualização e edição do canvas' : 'Visualização e organização do layout'}</p></div></div>
       {permission.isPending ? <div className="canvas-workspace"><div className="canvas-stage canvas-loading-stage" role="status"><div className="canvas-loading-card"><span className="canvas-loading-spinner" aria-hidden="true" /><span>Verificando permissão...</span></div></div></div> : permission.isError ? <div className="error-box" role="alert">Não foi possível verificar sua permissão. {errorMessage(permission.error)} <button className="text-link" onClick={() => void permission.refetch()}>Tentar novamente</button></div> : <>
-        {flow.data.editorManaged ? <>
+        {flow.data.editorManaged ? (() => {
+          const activeVersionId = source ?? versions.data?.content[0]?.id ?? null
+          const activeVersion = versions.data?.content.find(version => version.id === activeVersionId) ?? null
+          const canEditFlow = !!permission.data && !flow.data.archived && project.data?.archived === false
+          return <>
           <div className="source-picker editor-source-picker"><span>Versão:</span>
-            {versions.isPending ? <span role="status">Carregando versões...</span> : versions.isError ? <span role="alert">Não foi possível carregar versões. <button className="text-link" onClick={() => void versions.refetch()}>Tentar novamente</button></span> : versions.data.content.length === 0 ? <span>Nenhuma versão encontrada.</span> : versions.data.content.map(version => <Button key={version.id} variant={(source ?? versions.data.content[0]?.id) === version.id ? 'default' : 'outline'} disabled={saving} onClick={() => void changeSource(version.id)}>{version.name || `Versão ${version.number}`}</Button>)}
+            {versions.isPending ? <span role="status">Carregando versões...</span> : versions.isError ? <span role="alert">Não foi possível carregar versões. <button className="text-link" onClick={() => void versions.refetch()}>Tentar novamente</button></span> : versions.data.content.length === 0 ? <span>Nenhuma versão encontrada.</span> : versions.data.content.map(version => <Button key={version.id} variant={activeVersionId === version.id ? 'default' : 'outline'} disabled={saving || duplicateVersion.isPending} onClick={() => void changeSource(version.id)}>{version.name || `Versão ${version.number}`}</Button>)}
+            {canEditFlow && activeVersionId && <Button variant="outline" disabled={saving || duplicateVersion.isPending} onClick={async () => {
+              if (dirty && !await confirm('Existem alterações não salvas na versão atual. A cópia será feita a partir da última versão salva. Continuar?')) return
+              setDuplicateError('')
+              setDuplicateName(`${activeVersion?.name || `Versão ${activeVersion?.number ?? ''}`.trim()} (cópia)`)
+              setDuplicateOpen(true)
+            }}>Duplicar versão</Button>}
           </div>
+          {duplicateOpen && activeVersionId && <form className="panel duplicate-version-bar" onSubmit={event => {
+            event.preventDefault()
+            const trimmed = duplicateName.trim()
+            if (!trimmed) { setDuplicateError('Informe um nome para a nova versão.'); return }
+            setDuplicateError('')
+            duplicateVersion.mutate({ name: trimmed, sourceVersionId: activeVersionId })
+          }}>
+            <label>Nome da nova versão<input value={duplicateName} maxLength={120} autoFocus disabled={duplicateVersion.isPending} onChange={event => { setDuplicateName(event.target.value); if (duplicateError) setDuplicateError('') }} /></label>
+            <div className="duplicate-version-actions">
+              <Button type="submit" disabled={duplicateVersion.isPending}>{duplicateVersion.isPending ? 'Duplicando...' : 'Criar cópia'}</Button>
+              <Button type="button" variant="outline" disabled={duplicateVersion.isPending} onClick={() => { setDuplicateOpen(false); setDuplicateError('') }}>Cancelar</Button>
+            </div>
+            {duplicateError && <p className="error-box" role="alert">{duplicateError}</p>}
+          </form>}
           {versions.data && <Pagination result={versions.data} page={page} onChange={next => { void (async () => {
             if (saving || (dirty && !await confirm('Descartar as alterações não salvas?'))) return
             setDirty(false)
@@ -327,8 +372,9 @@ export function EditorPage() {
             setSearchParams(previous => { const params = new URLSearchParams(previous); params.delete('version'); return params }, { replace: true })
             setPage(next)
           })() }} />}
-          {(source || versions.data?.content[0]?.id) && <LocalCanvas key={`${flowId}-${source ?? versions.data?.content[0]?.id}`} flowId={flowId} projectId={project.data?.id} source={source ?? versions.data!.content[0].id} managed projectName={project.data?.name} flowName={flow.data?.name} canEdit={!!permission.data && !flow.data.archived && project.data?.archived === false} onDirtyChange={setDirty} onSavingChange={setSaving} />}
-        </> : <>
+          {activeVersionId && <LocalCanvas key={`${flowId}-${activeVersionId}`} flowId={flowId} projectId={project.data?.id} source={activeVersionId} managed projectName={project.data?.name} flowName={flow.data?.name} canEdit={canEditFlow} onDirtyChange={setDirty} onSavingChange={setSaving} />}
+        </>
+        })() : <>
         <div className="source-picker editor-source-picker"><span>Fonte do diagrama:</span><Button variant={source === null ? 'default' : 'outline'} disabled={saving || startDraft.isPending} onClick={() => changeSource(null)}>Rascunho</Button>
           {versions.isPending ? <span role="status">Carregando versões...</span> : versions.isError ? <span role="alert">Não foi possível carregar versões. <button className="text-link" onClick={() => void versions.refetch()}>Tentar novamente</button></span> : versions.data.content.map(version => <Button key={version.id} variant={source === version.id ? 'default' : 'outline'} disabled={saving || startDraft.isPending || version.state !== 'READY'} onClick={() => changeSource(version.id)}>Versão {version.number}{version.state !== 'READY' ? ` (${version.state})` : ''}</Button>)}
         </div>
