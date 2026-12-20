@@ -121,8 +121,8 @@ describe('canvas local com API fixture', () => {
     expect(body.edges).toEqual(canvas.edges)
   })
 
-  it('salva condição, aparência e resposta das opções preservando dados e handles', async () => {
-    const canvas = { ...initial, nodes: [{ ...initial.nodes[0], type: 'options', data: { ...initial.nodes[0].data, conditionType: { future: true }, inputColor: { future: true } } }, initial.nodes[1]], edges: [{ id: 'e', source: 'a', target: 'b', sourceHandle: 'out', targetHandle: null }] }
+  it('salva condição e resposta das opções preservando dados e handles sem customização de cores ou entrada', async () => {
+    const canvas = { ...initial, nodes: [{ ...initial.nodes[0], type: 'options', data: { ...initial.nodes[0].data, conditionType: { future: true } } }, initial.nodes[1]], edges: [{ id: 'e', source: 'a', target: 'b', sourceHandle: 'out', targetHandle: null }] }
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       if (url.endsWith('/auth/csrf')) return response({ headerName: 'X-CSRF-TOKEN', token: 'fixture' })
       if (url.endsWith('/draft') && init.method === 'GET') return response(canvas, 200, { ETag: '"1"' })
@@ -132,17 +132,17 @@ describe('canvas local com API fixture', () => {
     const user = userEvent.setup()
     setup(fetchMock)
     await user.click(await screen.findByRole('button', { name: 'Início' }))
+    expect(screen.queryByLabelText('Cor da entrada')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Cor da saída')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Nome da entrada')).not.toBeInTheDocument()
     await user.selectOptions(screen.getByLabelText('Condição de entrada'), 'entity')
-    fireEvent.change(screen.getByLabelText('Cor da entrada'), { target: { value: '#f59e0b' } })
-    expect(screen.getByText('#f59e0b')).toBeInTheDocument()
     await user.type(screen.getByLabelText('Nome da entidade'), 'documento')
     await user.click(screen.getByLabelText('Nó aberto'))
-    await user.type(screen.getByLabelText('Nome da entrada'), 'Início')
     await user.type(screen.getByLabelText('Resposta da opção 1'), 'Resposta')
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1].method === 'PUT')).toBe(true))
     const body = JSON.parse(String(fetchMock.mock.calls.find(call => call[1].method === 'PUT')![1].body))
-    expect(body.nodes[0].data).toMatchObject({ conditionType: 'entity', conditionValue: 'documento', isOpen: true, inputLabel: 'Início', inputColor: '#f59e0b', future: { kept: true }, outputs: [{ id: 'out', response: 'Resposta' }] })
+    expect(body.nodes[0].data).toMatchObject({ conditionType: 'entity', conditionValue: 'documento', isOpen: true, future: { kept: true }, outputs: [{ id: 'out', response: 'Resposta' }] })
     expect(body.edges).toEqual(canvas.edges)
   })
 
@@ -165,14 +165,9 @@ describe('canvas local com API fixture', () => {
     expect(body.nodes[0].data).toMatchObject({ conditionType: 'boolean', conditionValue: 'false' })
   })
 
-  it('usa a cor da saída do nó de origem e atualiza conexões existentes', async () => {
-    const canvas = {
-      ...initial,
-      nodes: [{ ...initial.nodes[0], data: { ...initial.nodes[0].data, outputColor: '#123456' } }, initial.nodes[1]],
-      edges: [],
-    }
+  it('usa a cor do tipo do nó de origem nas conexões e atualiza ao mudar para generativo', async () => {
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
-      if (url.endsWith('/draft') && init.method === 'GET') return response(canvas, 200, { ETag: '"1"' })
+      if (url.endsWith('/draft') && init.method === 'GET') return response(initial, 200, { ETag: '"1"' })
       throw new Error(`Rota inesperada: ${url}`)
     })
     const user = userEvent.setup()
@@ -180,10 +175,10 @@ describe('canvas local com API fixture', () => {
     await screen.findByTestId('local-canvas')
     await user.click(screen.getByRole('button', { name: 'Conectar teste' }))
     const edge = screen.getByRole('button', { name: 'Selecionar conexão' })
-    expect(edge).toHaveAttribute('data-edge-color', '#123456')
+    expect(edge).toHaveAttribute('data-edge-color', '#4d7cff')
     await user.click(screen.getByRole('button', { name: 'Início' }))
-    fireEvent.change(screen.getByLabelText('Cor da saída'), { target: { value: '#abcdef' } })
-    expect(edge).toHaveAttribute('data-edge-color', '#abcdef')
+    await user.selectOptions(screen.getByLabelText('Tipo de resposta'), 'generative')
+    expect(edge).toHaveAttribute('data-edge-color', '#00c896')
   })
 
   it('confirma antes de remover conexões', async () => {
@@ -241,7 +236,7 @@ describe('canvas local com API fixture', () => {
     await screen.findByRole('button', { name: 'Início' })
     const menu = screen.getByRole('complementary', { name: 'Menu do diagrama' })
     await user.click(within(menu).getByRole('button', { name: 'Resposta Generativa' }))
-    await user.click(within(menu).getByRole('button', { name: 'Opções (Botões)' }))
+    await user.click(within(menu).getByRole('button', { name: 'Opções' }))
     await user.click(within(menu).getByRole('button', { name: 'Criar Módulo' }))
     await user.clear(screen.getByLabelText('Título'))
     await user.type(screen.getByLabelText('Título'), 'Atendimento')
@@ -285,7 +280,7 @@ describe('canvas local com API fixture', () => {
     expect(within(panel).getByLabelText('Valor JSON de $dados')).toHaveValue('{\n  "n": 1\n}')
     await user.clear(within(panel).getByLabelText('$contexto'))
     await user.type(within(panel).getByLabelText('$contexto'), 'alterado')
-    await user.type(within(panel).getByLabelText('Nome da variável de contexto'), '$contexto')
+    await user.type(within(panel).getByLabelText('Nome da variável de contexto'), '$Contexto')
     await user.click(within(panel).getByRole('button', { name: 'Adicionar' }))
     expect(within(panel).getByRole('alert')).toHaveTextContent('Já existe')
     await user.clear(within(panel).getByLabelText('Nome da variável de contexto'))
@@ -523,14 +518,14 @@ describe('canvas local com API fixture', () => {
     const user = userEvent.setup()
     setup(fetchMock)
     await screen.findByTestId('local-canvas')
-    await user.click(within(screen.getByRole('complementary', { name: 'Menu do diagrama' })).getByRole('button', { name: 'Texto Padrão' }))
+    await user.click(within(screen.getByRole('complementary', { name: 'Menu do diagrama' })).getByRole('button', { name: 'Padrão' }))
     await user.click(screen.getByRole('button', { name: 'Conectar saída padrão' }))
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1].method === 'PUT')).toBe(true))
     const body = JSON.parse(String(fetchMock.mock.calls.find(call => call[1].method === 'PUT')![1].body))
-    expect(body.nodes[1].data.outputs).toEqual([{ id: '__tabula_default_output__', name: 'Continuar' }])
+    expect(body.nodes[1].data.outputs).toEqual([{ id: '__tabula_default_output__', name: 'Saída' }])
     expect(body.edges[0].sourceHandle).toBe('__tabula_default_output__')
-    expect(body.nodes[2].data.outputs).toEqual([{ id: expect.any(String), name: 'Continuar' }])
+    expect(body.nodes[2].data.outputs).toEqual([{ id: expect.any(String), name: 'Saída' }])
   })
 
   it('abre e fecha o painel do nó sem descartar alterações do canvas', async () => {
@@ -551,6 +546,8 @@ describe('canvas local com API fixture', () => {
     await user.click(screen.getByRole('button', { name: 'Início' }))
     expect(screen.getByLabelText('Resposta')).toHaveValue('Olá local')
     expect(screen.queryByText('Criar versão do rascunho')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Início' }))
+    expect(screen.queryByRole('complementary', { name: 'Detalhes do nó' })).not.toBeInTheDocument()
   })
 
   it('salva conteúdo e conexões com ETag, preservando campos desconhecidos', async () => {
@@ -598,31 +595,40 @@ describe('canvas local com API fixture', () => {
     setup(fetchMock, 'v')
     await user.click(await screen.findByRole('button', { name: 'Início' }))
     expect(screen.getByLabelText('Resposta')).toBeDisabled()
-    expect(within(screen.getByRole('complementary', { name: 'Menu do diagrama' })).getByRole('button', { name: 'Texto Padrão' })).toBeDisabled()
+    expect(within(screen.getByRole('complementary', { name: 'Menu do diagrama' })).getByRole('button', { name: 'Padrão' })).toBeDisabled()
     expect(fetchMock.mock.calls.some(call => call[0].includes('/layout') || call[0].includes('/diagram'))).toBe(false)
   })
 
-  it('edita saídas e variáveis no documento salvo', async () => {
+  it('atribui variáveis globais selecionando da lista e exibe opções apenas em nós de opções', async () => {
+    const canvas = { ...initial, nodes: [initial.nodes[0], { ...initial.nodes[1], type: 'options', data: { label: 'Fim', outputs: [{ id: 'opt1', name: 'Opção 1' }] } }] }
     const fetchMock = vi.fn(async (url: string, init: RequestInit) => {
       if (url.endsWith('/auth/csrf')) return response({ headerName: 'X-CSRF-TOKEN', token: 'fixture' })
-      if (url.endsWith('/draft') && init.method === 'GET') return response(initial, 200, { ETag: '"1"' })
+      if (url.endsWith('/draft') && init.method === 'GET') return response(canvas, 200, { ETag: '"1"' })
       if (url.endsWith('/draft') && init.method === 'PUT') return response(JSON.parse(String(init.body)), 200, { ETag: '"2"' })
       throw new Error(`Rota inesperada: ${url}`)
     })
     const user = userEvent.setup()
     setup(fetchMock)
-    await user.click(await screen.findByRole('button', { name: 'Início' }))
-    await user.click(screen.getByRole('button', { name: 'Adicionar saída' }))
-    await user.type(screen.getByLabelText('Saída 2'), 'Sim')
-    await user.click(screen.getByText('Variáveis globais'))
-    await user.click(screen.getByRole('button', { name: 'Adicionar variável' }))
-    await user.type(screen.getByLabelText('Nome da variável 1'), 'cliente')
-    await user.type(screen.getByLabelText('Valor'), 'ativo')
+    await user.click(await screen.findByRole('button', { name: 'Adicionar Variável' }))
+    await user.type(screen.getByLabelText('Nome da variável de contexto'), '$cliente')
+    await user.type(screen.getByLabelText('Valor da variável de contexto'), 'inicial')
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }))
+    await user.click(screen.getByRole('button', { name: 'Início' }))
+    expect(screen.queryByRole('button', { name: 'Adicionar saída' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Adicionar opção' })).not.toBeInTheDocument()
+    await user.click(screen.getByText('Atribuir variáveis'))
+    await user.selectOptions(screen.getByLabelText('Atribuir variável'), '$cliente')
+    expect(screen.getByLabelText('Variável')).toHaveValue('$cliente')
+    await user.type(screen.getByLabelText('Valor de $cliente'), 'ativo')
+    await user.click(screen.getByRole('button', { name: 'Fim' }))
+    await user.click(screen.getByRole('button', { name: 'Adicionar opção' }))
+    await user.clear(screen.getByLabelText('Opção 2'))
+    await user.type(screen.getByLabelText('Opção 2'), 'Sim')
     await user.click(screen.getByRole('button', { name: 'Salvar' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(call => call[1].method === 'PUT')).toBe(true))
     const body = JSON.parse(String(fetchMock.mock.calls.find(item => item[1].method === 'PUT')![1].body))
-    expect(body.nodes[0].data.outputs[1]).toMatchObject({ name: 'Sim', id: expect.any(String) })
     expect(body.nodes[0].data.variables[0]).toMatchObject({ name: '$cliente', value: 'ativo', scope: 'context' })
+    expect(body.nodes[1].data.outputs[1]).toMatchObject({ name: 'Sim', id: expect.any(String) })
   })
 
   it('salva resposta generativa nos nós padrão e de opções sem alterar seus tipos', async () => {

@@ -3,7 +3,7 @@ import type { VisualNodeType } from './contracts'
 export const visualLabels: Record<VisualNodeType, string> = {
   text: 'Padrão',
   generative: 'Resposta Generativa',
-  options: 'Nó de opções',
+  options: 'Opções',
 }
 
 export type NewNodeType = VisualNodeType
@@ -18,7 +18,7 @@ export function CanvasMenu({ canCreate, onCreate, local = false, onCreateModule,
     <section className="canvas-menu-section">
       <h3 className="canvas-menu-heading">Nós</h3>
       <div className="canvas-menu-list">
-        {([['text', 'Texto Padrão', 'T'], ['generative', 'Resposta Generativa', '✦'], ['options', 'Opções (Botões)', '⊞']] as const).map(([type, label, icon]) => <button key={type} type="button" disabled={!canCreate} onClick={() => onCreate(type)}>
+        {([['text', 'Padrão', 'T'], ['generative', 'Resposta Generativa', '✦'], ['options', 'Opções', '⊞']] as const).map(([type, label, icon]) => <button key={type} type="button" disabled={!canCreate} onClick={() => onCreate(type)}>
           <span className={`canvas-menu-icon canvas-menu-icon-${type}`} aria-hidden="true">{icon}</span><span className="canvas-menu-resource-label">{label}</span>
         </button>)}
       </div>
