@@ -14,6 +14,7 @@ import { useConfirm } from '../../shared/ui/ConfirmDialog'
 import { EmptyIcon } from '../../shared/ui/EmptyIcon'
 import { Pagination } from '../../shared/ui/Pagination'
 import { useCanEditPortfolio } from '../portfolios/permissions'
+import { PortfolioTabs } from './PortfolioTabs'
 
 const schema = z.object({
   name: z.string().trim().min(1, 'Informe o nome do projeto.').max(120, 'Use até 120 caracteres.'),
@@ -95,6 +96,7 @@ export function ProjectsPage() {
       <div className="section-heading portfolios-heading"><div><p className="eyebrow">PROJETOS DO PORTFÓLIO</p><h1>{portfolio.data.name}<span>.</span></h1><p className="muted">Organize seus fluxos de bots em projetos.</p></div>
         <div className="source-picker">{permission.data && <Button onClick={() => { create.reset(); setShowForm(true) }}>+ Novo projeto</Button>}</div>
       </div>
+      <PortfolioTabs portfolioId={portfolioId} />
       {permission.isError && <p className="error-box" role="alert">Não foi possível verificar sua permissão. {errorMessage(permission.error)} <button className="text-link" onClick={() => void permission.refetch()}>Tentar novamente</button></p>}
       {showForm && permission.data && <CreationDrawer title="Novo projeto" pending={create.isPending} onClose={() => setShowForm(false)}><form className="form-stack" noValidate onSubmit={handleSubmit(values => create.mutate(values))}>
         <div className="portfolio-drawer-field"><label>Nome<input maxLength={120} {...register('name')} aria-invalid={!!errors.name} aria-describedby={errors.name ? 'create-project-name-error' : undefined} /></label>{errors.name && <span id="create-project-name-error" className="field-error">{errors.name.message}</span>}</div>

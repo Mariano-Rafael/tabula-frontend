@@ -1,29 +1,45 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useParams } from 'react-router'
 import { ApiError, errorMessage, request } from '../../shared/api/client'
-import type { Portfolio, Project } from '../../shared/api/types'
+import type { Page, Portfolio, Project } from '../../shared/api/types'
 import { AppShell } from '../../shared/ui/AppShell'
 import { Button } from '../../shared/ui/button'
 import { CatalogFooter } from '../../shared/ui/CatalogVisuals'
 import { useConfirm } from '../../shared/ui/ConfirmDialog'
 import { useCanEditPortfolio } from '../portfolios/permissions'
 import { mergeLibrary, parseLibraryImport, readLibrary, saveLibrary, testNluPhrase, validateLibrary, type NluEntity, type NluIntent, type NluLibrary, type NluTestResult } from './nluLibrary'
+import { PortfolioTabs } from './PortfolioTabs'
 import { ProjectTabs } from './ProjectTabs'
 
 const template = { intents: [{ name: 'segunda_via', examples: ['Quero a segunda via do boleto', 'Preciso de outro boleto'] }], entities: [{ name: 'cidade', values: [{ value: 'São Paulo', synonyms: ['SP', 'Sampa'] }] }] }
 const splitLines = (value: string) => value.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
 
 export function ProjectNluPage() {
-  const { projectId = '' } = useParams()
+  const { projectId: routeProjectId = '', portfolioId: routePortfolioId = '' } = useParams()
+  const isPortfolioScope = !!routePortfolioId && !routeProjectId
+  const [selectedProjectId, setSelectedProjectId] = useState('')
+  const portfolioProjects = useQuery({
+    queryKey: ['portfolio-projects-picker', routePortfolioId],
+    enabled: isPortfolioScope,
+    queryFn: async ({ signal }) => (await request<Page<Project>>(`/portfolios/${encodeURIComponent(routePortfolioId)}/projects?page=0&size=100&includeArchived=false`, { signal })).data.content,
+  })
+  useEffect(() => {
+    if (!isPortfolioScope || !portfolioProjects.data) return
+    if (!portfolioProjects.data.some(item => item.id === selectedProjectId)) {
+      setSelectedProjectId(portfolioProjects.data[0]?.id ?? '')
+    }
+  }, [isPortfolioScope, portfolioProjects.data, selectedProjectId])
+  const projectId = isPortfolioScope ? selectedProjectId : routeProjectId
   const id = encodeURIComponent(projectId)
   const queryClient = useQueryClient()
   const confirm = useConfirm()
-  const project = useQuery({ queryKey: ['project', projectId], queryFn: async ({ signal }) => (await request<Project>(`/projects/${id}`, { signal })).data })
-  const portfolio = useQuery({ queryKey: ['portfolio', project.data?.portfolioId], enabled: !!project.data, queryFn: async ({ signal }) => (await request<Portfolio>(`/portfolios/${encodeURIComponent(project.data!.portfolioId)}`, { signal })).data })
-  const permission = useCanEditPortfolio(project.data?.portfolioId)
+  const project = useQuery({ queryKey: ['project', projectId], enabled: !!projectId, queryFn: async ({ signal }) => (await request<Project>(`/projects/${id}`, { signal })).data })
+  const effectivePortfolioId = isPortfolioScope ? routePortfolioId : project.data?.portfolioId
+  const portfolio = useQuery({ queryKey: ['portfolio', effectivePortfolioId], enabled: !!effectivePortfolioId, queryFn: async ({ signal }) => (await request<Portfolio>(`/portfolios/${encodeURIComponent(effectivePortfolioId!)}`, { signal })).data })
+  const permission = useCanEditPortfolio(effectivePortfolioId)
   const queryKey = ['project-nlu', projectId]
-  const library = useQuery({ queryKey, queryFn: ({ signal }) => readLibrary(projectId, signal) })
+  const library = useQuery({ queryKey, enabled: !!projectId, queryFn: ({ signal }) => readLibrary(projectId, signal) })
   const [tab, setTab] = useState<'intents' | 'entities'>('intents')
   const [filter, setFilter] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -142,12 +158,22 @@ export function ProjectNluPage() {
       return item.values.some(v => v.value.toLocaleLowerCase('pt-BR').includes(normalizedFilter) || v.synonyms.some(s => s.toLocaleLowerCase('pt-BR').includes(normalizedFilter)))
     })
     : rawEntries
-  return <AppShell workspaceClassName="portfolios-workspace accent-flow nlu-workspace" footer={<CatalogFooter />}>
-    {project.data && <Link className="back-link" to={`/portfolios/${encodeURIComponent(project.data.portfolioId)}`}>← Projetos</Link>}
-    {project.isPending ? <p role="status">Carregando projeto...</p> : project.isError ? <div className="panel"><p role="alert">{errorMessage(project.error)}</p><Button variant="outline" onClick={() => void project.refetch()}>Tentar novamente</Button></div> : <>
-      <div className="section-heading portfolios-heading"><div><p className="eyebrow">BIBLIOTECA DO PROJETO</p><h1>{project.data.name}<span>.</span></h1><p className="muted">Cadastre intenções, entidades e exemplos compartilhados pelos fluxos deste projeto.</p></div></div>
-      <ProjectTabs projectId={projectId} />
-      {(permission.isPending || portfolio.isPending || library.isPending) ? <p role="status">Carregando biblioteca...</p> : permission.isError || portfolio.isError || library.isError ? <div className="panel"><p role="alert">Não foi possível carregar a biblioteca ou verificar sua permissão.</p><Button variant="outline" onClick={() => { if (permission.isError) void permission.refetch(); if (portfolio.isError) void portfolio.refetch(); if (library.isError) void library.refetch() }}>Tentar novamente</Button></div> : <>
+  const headingReady = isPortfolioScope ? !!portfolio.data : !!project.data
+  const headingPending = isPortfolioScope ? portfolio.isPending : project.isPending
+  const headingError = isPortfolioScope ? portfolio.isError : project.isError
+  const headingErrorCause = isPortfolioScope ? portfolio.error : project.error
+  const refetchHeading = () => { if (isPortfolioScope) void portfolio.refetch(); else void project.refetch() }
+  return <AppShell workspaceClassName={`portfolios-workspace ${isPortfolioScope ? 'accent-project' : 'accent-flow'}`} footer={<CatalogFooter />}>
+    {isPortfolioScope
+      ? <Link className="back-link" to="/portfolios">← Portfólios</Link>
+      : project.data && <Link className="back-link" to={`/portfolios/${encodeURIComponent(project.data.portfolioId)}`}>← Projetos</Link>}
+    {headingPending ? <p role="status">Carregando projeto...</p> : headingError || !headingReady ? <div className="panel"><p role="alert">{errorMessage(headingErrorCause)}</p><Button variant="outline" onClick={refetchHeading}>Tentar novamente</Button></div> : <>
+      <div className="section-heading portfolios-heading"><div><p className="eyebrow">BIBLIOTECA DO PROJETO</p><h1>{(isPortfolioScope ? portfolio.data!.name : project.data!.name)}<span>.</span></h1><p className="muted">Cadastre intenções, entidades e exemplos compartilhados pelos fluxos deste projeto.</p></div></div>
+      {isPortfolioScope ? <PortfolioTabs portfolioId={routePortfolioId} /> : <ProjectTabs projectId={projectId} />}
+      {isPortfolioScope && portfolioProjects.data && portfolioProjects.data.length > 0 && <div className="portfolio-project-bar">
+        <label>Projeto<select aria-label="Selecionar projeto" value={projectId} onChange={event => { setSelectedProjectId(event.target.value); resetForm(); setTestResult(null); setTestError(null); setNotice(null); setError(null) }}>{portfolioProjects.data.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+      </div>}
+      {isPortfolioScope && portfolioProjects.isPending ? <p role="status">Carregando projetos...</p> : isPortfolioScope && portfolioProjects.data?.length === 0 ? <div className="panel"><p className="muted">Crie um projeto na aba <strong>Projetos</strong> para configurar intenções e entidades.</p></div> : (permission.isPending || portfolio.isPending || project.isPending || library.isPending) ? <p role="status">Carregando biblioteca...</p> : permission.isError || portfolio.isError || project.isError || library.isError || !project.data || !portfolio.data || !library.data ? <div className="panel"><p role="alert">Não foi possível carregar a biblioteca ou verificar sua permissão.</p><Button variant="outline" onClick={() => { if (permission.isError) void permission.refetch(); if (portfolio.isError) void portfolio.refetch(); if (project.isError) void project.refetch(); if (library.isError) void library.refetch() }}>Tentar novamente</Button></div> : <>
         {!canEdit && !busy && !needsReload && <p className="notice">Visualização somente leitura: você não pode editar este projeto ou ele está arquivado.</p>}
         <p className="nlu-note">Esses dados são compartilhados entre os fluxos do projeto e usados em tempo real pelo classificador NLU.</p>
         <section className="nlu-tester" aria-label="Testador rápido de NLU">

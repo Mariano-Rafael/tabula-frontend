@@ -5,5 +5,6 @@ export function ProjectTabs({ projectId }: { projectId: string }) {
   return <nav className="project-tabs" aria-label="Áreas do projeto">
     <NavLink end to={base}>Fluxos</NavLink>
     <NavLink to={`${base}/nlu`}>Intenções e entidades</NavLink>
+    <NavLink to={`${base}/ai-settings`}>IA e NLU</NavLink>
   </nav>
 }
