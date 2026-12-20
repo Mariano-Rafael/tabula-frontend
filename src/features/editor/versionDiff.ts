@@ -63,11 +63,13 @@ function describeNodeChanges(base: Node<Record<string, unknown>>, target: Node<R
   if (stableJson(b.text ?? '') !== stableJson(t.text ?? '')) changes.push('Resposta / Prompt')
   if (stableJson(b.conditionType ?? '') !== stableJson(t.conditionType ?? '') || stableJson(b.conditionValue ?? '') !== stableJson(t.conditionValue ?? '')) changes.push('Condição de entrada')
   if (Boolean(b.generative ?? base.type === 'generative') !== Boolean(t.generative ?? target.type === 'generative')) changes.push('Tipo de resposta')
+  if (stableJson(b.generativeMaxTokens ?? 1024) !== stableJson(t.generativeMaxTokens ?? 1024) || stableJson(b.generativeLevel ?? 'balanced') !== stableJson(t.generativeLevel ?? 'balanced')) changes.push('Configuração de IA')
   if (Boolean(b.isStart) !== Boolean(t.isStart)) changes.push('Nó de início')
   if (Boolean(b.isOpen) !== Boolean(t.isOpen)) changes.push('Nó aberto')
   if (stableJson(b.waitForUserInput) !== stableJson(t.waitForUserInput)) changes.push('Aguardar resposta')
   if (stableJson(b.outputs ?? []) !== stableJson(t.outputs ?? [])) changes.push('Opções / Saídas')
   if (stableJson(b.variables ?? []) !== stableJson(t.variables ?? [])) changes.push('Variáveis atribuídas')
+  if (stableJson(b.webhook ?? null) !== stableJson(t.webhook ?? null)) changes.push('Chamada de API')
   if (stableJson(b.note ?? null) !== stableJson(t.note ?? null)) changes.push('Nota adesiva')
   if ((base.parentId ?? null) !== (target.parentId ?? null)) changes.push('Módulo')
   return changes

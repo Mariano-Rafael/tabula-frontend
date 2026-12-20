@@ -4,6 +4,7 @@ export const visualLabels: Record<VisualNodeType, string> = {
   text: 'Padrão',
   generative: 'Resposta Generativa',
   options: 'Opções',
+  webhook: 'Chamadas de API',
 }
 
 export type NewNodeType = VisualNodeType
@@ -18,8 +19,8 @@ export function CanvasMenu({ canCreate, onCreate, local = false, onCreateModule,
     <section className="canvas-menu-section">
       <h3 className="canvas-menu-heading">Nós</h3>
       <div className="canvas-menu-list">
-        {([['text', 'Padrão', 'T'], ['generative', 'Resposta Generativa', '✦'], ['options', 'Opções', '⊞']] as const).map(([type, label, icon]) => <button key={type} type="button" disabled={!canCreate} onClick={() => onCreate(type)}>
-          <span className={`canvas-menu-icon canvas-menu-icon-${type}`} aria-hidden="true">{icon}</span><span className="canvas-menu-resource-label">{label}</span>
+        {([['text', 'Padrão', 'T'], ['generative', 'Resposta Generativa', '✦'], ['options', 'Opções', '⊞'], ['webhook', 'Chamadas de API', 'api']] as const).map(([type, label, icon]) => <button key={type} type="button" disabled={!canCreate} onClick={() => onCreate(type)}>
+          <span className={`canvas-menu-icon canvas-menu-icon-${type}`} aria-hidden="true">{icon === 'api' ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" /></svg> : icon}</span><span className="canvas-menu-resource-label">{label}</span>
         </button>)}
       </div>
     </section>

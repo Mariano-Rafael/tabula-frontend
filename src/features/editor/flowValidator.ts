@@ -124,6 +124,42 @@ export function validateFlow(params: {
         checkText(item?.value)
       }
     }
+    if (node.type === 'webhook') {
+      const wh = node.data?.webhook && typeof node.data.webhook === 'object' && !Array.isArray(node.data.webhook)
+        ? node.data.webhook as { url?: unknown; body?: unknown; statusVar?: unknown; headers?: unknown; responseMappings?: unknown }
+        : null
+      const url = typeof wh?.url === 'string' ? wh.url.trim() : ''
+      if (!url || (!/^https?:\/\//i.test(url) && !url.startsWith('$'))) {
+        issues.push({
+          id: `webhook-url-${node.id}`,
+          severity: 'error',
+          nodeId: node.id,
+          nodeLabel: label,
+          message: 'Chamada de API sem URL HTTP/HTTPS configurada.',
+        })
+      }
+      checkText(wh?.url)
+      checkText(wh?.body)
+      if (typeof wh?.statusVar === 'string' && wh.statusVar.trim()) {
+        const clean = wh.statusVar.trim().replace(/^\$/, '')
+        if (clean && !RESERVED_VARS.has(clean.toLowerCase()) && !declaredVars.has(clean.toLowerCase())) {
+          undeclared.add(`$${clean}`)
+        }
+      }
+      if (Array.isArray(wh?.headers)) {
+        for (const h of wh.headers as Array<{ value?: unknown }>) checkText(h?.value)
+      }
+      if (Array.isArray(wh?.responseMappings)) {
+        for (const m of wh.responseMappings as Array<{ targetVar?: unknown }>) {
+          if (typeof m?.targetVar === 'string' && m.targetVar.trim()) {
+            const clean = m.targetVar.trim().replace(/^\$/, '')
+            if (clean && !RESERVED_VARS.has(clean.toLowerCase()) && !declaredVars.has(clean.toLowerCase())) {
+              undeclared.add(`$${clean}`)
+            }
+          }
+        }
+      }
+    }
     if (undeclared.size > 0) {
       issues.push({
         id: `undeclared-vars-${node.id}`,
@@ -135,7 +171,7 @@ export function validateFlow(params: {
     }
 
     // 4. Resposta vazia em nós de conteúdo
-    if (node.type !== 'ibmDialog') {
+    if (node.type !== 'ibmDialog' && node.type !== 'webhook') {
       const text = typeof node.data?.text === 'string' ? node.data.text.trim() : ''
       const hasOptionResponses = node.type === 'options' && Array.isArray(node.data?.outputs)
         && (node.data.outputs as Array<{ name?: unknown; response?: unknown }>).some(o => typeof o?.response === 'string' && o.response.trim().length > 0)
