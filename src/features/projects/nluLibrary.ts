@@ -55,3 +55,32 @@ export async function saveLibrary(projectId: string, etag: string, library: NluL
 export function mergeLibrary(current: NluLibrary, incoming: NluLibrary): NluLibrary {
   return validateLibrary({ intents: [...current.intents, ...incoming.intents], entities: [...current.entities, ...incoming.entities] })
 }
+
+export interface NluTestCandidate {
+  intent: string
+  score: number
+}
+
+export interface NluTestMatchedEntity {
+  entity: string
+  value: string
+  matchedText: string
+}
+
+export interface NluTestResult {
+  intent: string | null
+  confidence: number | null
+  candidates: NluTestCandidate[]
+  matchedEntities: NluTestMatchedEntity[]
+  provider: string
+  hybridLlmUsed: boolean
+  libraryRevision: number
+}
+
+export async function testNluPhrase(projectId: string, text: string): Promise<NluTestResult> {
+  const result = await request<NluTestResult>(`/projects/${encodeURIComponent(projectId)}/nlu-library/test`, {
+    method: 'POST',
+    body: JSON.stringify({ text }),
+  })
+  return result.data
+}

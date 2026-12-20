@@ -8,7 +8,7 @@ import { Button } from '../../shared/ui/button'
 import { CatalogFooter } from '../../shared/ui/CatalogVisuals'
 import { useConfirm } from '../../shared/ui/ConfirmDialog'
 import { useCanEditPortfolio } from '../portfolios/permissions'
-import { mergeLibrary, parseLibraryImport, readLibrary, saveLibrary, validateLibrary, type NluEntity, type NluIntent, type NluLibrary } from './nluLibrary'
+import { mergeLibrary, parseLibraryImport, readLibrary, saveLibrary, testNluPhrase, validateLibrary, type NluEntity, type NluIntent, type NluLibrary, type NluTestResult } from './nluLibrary'
 import { ProjectTabs } from './ProjectTabs'
 
 const template = { intents: [{ name: 'segunda_via', examples: ['Quero a segunda via do boleto', 'Preciso de outro boleto'] }], entities: [{ name: 'cidade', values: [{ value: 'São Paulo', synonyms: ['SP', 'Sampa'] }] }] }
@@ -34,6 +34,10 @@ export function ProjectNluPage() {
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [needsReload, setNeedsReload] = useState(false)
+  const [testPhrase, setTestPhrase] = useState('')
+  const [testBusy, setTestBusy] = useState(false)
+  const [testError, setTestError] = useState<string | null>(null)
+  const [testResult, setTestResult] = useState<NluTestResult | null>(null)
   const saving = useRef(false)
   const canEdit = permission.data === true && project.data?.archived === false && portfolio.data?.archived === false && !needsReload && !busy
 
@@ -93,6 +97,20 @@ export function ProjectNluPage() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(template, null, 2)], { type: 'application/json' }))
     const link = document.createElement('a'); link.href = url; link.download = 'modelo-intencoes-entidades.json'; link.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
+  async function runNluTest(event: FormEvent) {
+    event.preventDefault()
+    const trimmed = testPhrase.trim()
+    if (!trimmed || testBusy) return
+    setTestBusy(true); setTestError(null)
+    try {
+      setTestResult(await testNluPhrase(projectId, trimmed))
+    } catch (cause) {
+      setTestResult(null)
+      setTestError(errorMessage(cause))
+    } finally {
+      setTestBusy(false)
+    }
+  }
   const entries = tab === 'intents' ? library.data?.data.intents ?? [] : library.data?.data.entities ?? []
   return <AppShell workspaceClassName="portfolios-workspace accent-flow nlu-workspace" footer={<CatalogFooter />}>
     {project.data && <Link className="back-link" to={`/portfolios/${encodeURIComponent(project.data.portfolioId)}`}>← Projetos</Link>}
@@ -101,7 +119,39 @@ export function ProjectNluPage() {
       <ProjectTabs projectId={projectId} />
       {(permission.isPending || portfolio.isPending || library.isPending) ? <p role="status">Carregando biblioteca...</p> : permission.isError || portfolio.isError || library.isError ? <div className="panel"><p role="alert">Não foi possível carregar a biblioteca ou verificar sua permissão.</p><Button variant="outline" onClick={() => { if (permission.isError) void permission.refetch(); if (portfolio.isError) void portfolio.refetch(); if (library.isError) void library.refetch() }}>Tentar novamente</Button></div> : <>
         {!canEdit && !busy && !needsReload && <p className="notice">Visualização somente leitura: você não pode editar este projeto ou ele está arquivado.</p>}
-        <p className="nlu-note">Esses dados são compartilhados entre os fluxos do projeto. O treinamento de NLP ainda não está integrado.</p>
+        <p className="nlu-note">Esses dados são compartilhados entre os fluxos do projeto e usados em tempo real pelo classificador NLU.</p>
+        <section className="nlu-tester" aria-label="Testador rápido de NLU">
+          <form className="nlu-tester-form" onSubmit={event => void runNluTest(event)}>
+            <input aria-label="Testar frase" value={testPhrase} onChange={event => setTestPhrase(event.target.value)} disabled={testBusy} maxLength={2000} placeholder="Digite uma frase para testar a NLU (ex.: quero a segunda via do boleto)..." />
+            <Button type="submit" disabled={testBusy || !testPhrase.trim()}>{testBusy ? 'Testando...' : 'Testar frase'}</Button>
+          </form>
+          {testError && <p className="error-box" role="alert">{testError}</p>}
+          {testResult && <div className="nlu-tester-result" role="status">
+            <div className="nlu-tester-summary">
+              {testResult.intent
+                ? <span className="nlu-tester-badge is-match">#{testResult.intent}{testResult.confidence !== null ? ` · ${Math.round(testResult.confidence * 100)}%` : ''}</span>
+                : <span className="nlu-tester-badge is-none">Sem intenção reconhecida{testResult.confidence !== null && testResult.confidence > 0 ? ` · ${Math.round(testResult.confidence * 100)}%` : ''}</span>}
+              <span className={`nlu-tester-provider${testResult.hybridLlmUsed ? ' is-hybrid' : ''}`}>
+                {testResult.hybridLlmUsed ? '✦ IA híbrida' : testResult.provider.toUpperCase()}
+              </span>
+            </div>
+            {testResult.candidates.length > 0 && <div className="nlu-tester-candidates">
+              <span className="nlu-tester-label">Top {testResult.candidates.length} intenções</span>
+              <ul>{testResult.candidates.map(item => {
+                const pct = Math.max(0, Math.min(100, Math.round(item.score * 100)))
+                return <li key={item.intent}>
+                  <span className="nlu-tester-cand-name">#{item.intent}</span>
+                  <div className="nlu-tester-bar" aria-hidden="true"><div style={{ width: `${pct}%` }} /></div>
+                  <span className="nlu-tester-cand-pct">{pct}%</span>
+                </li>
+              })}</ul>
+            </div>}
+            {testResult.matchedEntities.length > 0 && <div className="nlu-tester-entities">
+              <span className="nlu-tester-label">Entidades identificadas</span>
+              <div>{testResult.matchedEntities.map((item, idx) => <span className="nlu-tester-entity-pill" key={`${item.entity}-${idx}`}>@{item.entity} = <strong>{item.value}</strong></span>)}</div>
+            </div>}
+          </div>}
+        </section>
         {notice && <p className="nlu-success" role="status">{notice}</p>}
         {error && <div className="error-box" role="alert">{error}{needsReload && <button type="button" className="text-link" onClick={async () => { try { const result = await library.refetch({ throwOnError: true }); if (result.data) { setNeedsReload(false); setError(null); setNotice('Biblioteca atualizada. Confira os dados antes de salvar novamente.') } } catch { setError('Não foi possível recarregar a biblioteca. Tente novamente.') } }}> Recarregar biblioteca</button>}</div>}
         <div className="nlu-toolbar"><div className="nlu-tabs" role="group" aria-label="Tipo de cadastro"><button type="button" disabled={busy} aria-pressed={tab === 'intents'} onClick={() => { setTab('intents'); resetForm() }}>Intenções <span>{library.data.data.intents.length}</span></button><button type="button" disabled={busy} aria-pressed={tab === 'entities'} onClick={() => { setTab('entities'); resetForm() }}>Entidades <span>{library.data.data.entities.length}</span></button></div><div className="nlu-import-actions"><Button variant="outline" onClick={downloadTemplate}>Baixar modelo JSON</Button>{canEdit && <label className="nlu-file-button">Importar JSON<input type="file" accept=".json,application/json" disabled={!canEdit} onChange={event => { void loadFile(event.target.files?.[0]); event.target.value = '' }} /></label>}</div></div>

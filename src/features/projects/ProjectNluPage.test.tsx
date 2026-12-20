@@ -109,3 +109,41 @@ it('exibe biblioteca somente leitura para quem não tem permissão', async () =>
   expect(screen.queryByRole('heading', { name: 'Adicionar intenção' })).not.toBeInTheDocument()
   expect(screen.queryByLabelText('Importar JSON')).not.toBeInTheDocument()
 })
+
+it('testa uma frase na NLU e exibe top intenções, entidades e badge de IA híbrida', async () => {
+  const { fetchMock } = fixture()
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (url.endsWith('/auth/me')) return json({ id: 'u', name: 'Pessoa', email: 'u@test.com', admin: false, active: true })
+    if (url.endsWith('/auth/csrf')) return json({ headerName: 'X-CSRF-TOKEN', token: 'fixture' })
+    if (url.endsWith('/projects/p')) return json({ id: 'p', portfolioId: 'a', name: 'Projeto A', archived: false })
+    if (url.endsWith('/portfolios/a')) return json({ id: 'a', name: 'Portfólio A', archived: false })
+    if (url.includes('/portfolios/a/members?')) return json({ content: [{ userId: 'u', role: 'EDITOR' }], totalPages: 1 })
+    if (url.endsWith('/projects/p/nlu-library')) return json({ intents: [], entities: [] }, 200, { ETag: '"nlu-1"' })
+    if (url.endsWith('/projects/p/nlu-library/test') && init?.method === 'POST') {
+      expect(JSON.parse(String(init.body))).toEqual({ text: 'quero boleto de SP' })
+      return json({
+        intent: 'segunda_via',
+        confidence: 0.92,
+        candidates: [
+          { intent: 'segunda_via', score: 0.92 },
+          { intent: 'negociar_divida', score: 0.41 },
+        ],
+        matchedEntities: [{ entity: 'cidade', value: 'São Paulo', matchedText: 'SP' }],
+        provider: 'onnx+llm',
+        hybridLlmUsed: true,
+        libraryRevision: 1,
+      })
+    }
+    throw new Error(`Rota inesperada: ${url}`)
+  })
+  const user = userEvent.setup()
+  start(fetchMock)
+  const tester = await screen.findByRole('region', { name: 'Testador rápido de NLU' })
+  await user.type(within(tester).getByLabelText('Testar frase'), 'quero boleto de SP')
+  await user.click(within(tester).getByRole('button', { name: 'Testar frase' }))
+  expect(await within(tester).findByText('#segunda_via · 92%')).toBeInTheDocument()
+  expect(within(tester).getByText('✦ IA híbrida')).toBeInTheDocument()
+  expect(within(tester).getByText('#negociar_divida')).toBeInTheDocument()
+  expect(within(tester).getByText('41%')).toBeInTheDocument()
+  expect(within(tester).getByText('São Paulo')).toBeInTheDocument()
+})
