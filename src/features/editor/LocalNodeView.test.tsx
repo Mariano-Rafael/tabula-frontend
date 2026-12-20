@@ -82,4 +82,24 @@ describe('nós locais', () => {
     expect(screen.getByText('Fallback')).toBeInTheDocument()
     expect(screen.queryByText('# antiga')).not.toBeInTheDocument()
   })
+
+  it('permite adicionar, editar, esconder e remover nota adesiva vinculada ao nó', () => {
+    const setNote = vi.fn()
+    const actions = { editing: true, remove: vi.fn(), renameOutput: vi.fn(), addOutput: vi.fn(), setWait: vi.fn(), setNote }
+    const props = { id: 'node', type: 'text', data: { label: 'Saudação' }, selected: false, dragging: false, selectable: true, deletable: true, draggable: true, isConnectable: true, zIndex: 0, positionAbsoluteX: 0, positionAbsoluteY: 0 } satisfies NodeProps
+    const view = render(<NodeActions.Provider value={actions}><LocalNodeView {...props} /></NodeActions.Provider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar nota em Saudação' }))
+    expect(setNote).toHaveBeenCalledWith('node', { text: '', color: 'yellow', collapsed: false })
+    view.rerender(<NodeActions.Provider value={actions}><LocalNodeView {...props} data={{ label: 'Saudação', note: { text: 'Revisar texto', color: 'yellow', collapsed: false } }} /></NodeActions.Provider>)
+    fireEvent.change(screen.getByLabelText('Nota de Saudação'), { target: { value: 'Aprovado' } })
+    expect(setNote).toHaveBeenCalledWith('node', { text: 'Aprovado', color: 'yellow', collapsed: false })
+    fireEvent.click(screen.getByRole('button', { name: 'Fechar nota de Saudação' }))
+    expect(setNote).toHaveBeenCalledWith('node', { text: 'Revisar texto', color: 'yellow', collapsed: true })
+    view.rerender(<NodeActions.Provider value={actions}><LocalNodeView {...props} data={{ label: 'Saudação', note: { text: 'Revisar texto', color: 'yellow', collapsed: true } }} /></NodeActions.Provider>)
+    expect(screen.queryByLabelText('Nota de Saudação')).not.toBeInTheDocument()
+    const badge = screen.getByRole('button', { name: 'Mostrar nota de Saudação' })
+    expect(badge).toHaveClass('has-content')
+    fireEvent.click(badge)
+    expect(setNote).toHaveBeenCalledWith('node', { text: 'Revisar texto', color: 'yellow', collapsed: false })
+  })
 })

@@ -28,7 +28,8 @@ import type { RuntimeCanvas } from './runtimeClient'
 
 const outputSchema = z.object({ id: z.string().min(1), name: z.string() }).passthrough()
 const variableSchema = z.object({ id: z.string().min(1), name: z.string(), value: z.string(), scope: z.enum(['node', 'context']) }).passthrough()
-const dataSchema = z.object({ label: z.string().optional(), text: z.string().optional(), generative: z.boolean().optional(), outputs: z.array(outputSchema).optional(), variables: z.union([z.array(variableSchema), z.record(z.string(), z.unknown())]).optional() }).passthrough()
+const stickyNoteSchema = z.object({ text: z.string(), color: z.enum(['yellow', 'pink', 'blue', 'green']).optional(), collapsed: z.boolean().optional() }).passthrough()
+const dataSchema = z.object({ label: z.string().optional(), text: z.string().optional(), generative: z.boolean().optional(), outputs: z.array(outputSchema).optional(), variables: z.union([z.array(variableSchema), z.record(z.string(), z.unknown())]).optional(), note: stickyNoteSchema.nullish() }).passthrough()
 const nodeSchema = z.object({ id: z.string().min(1), type: z.string().optional(), position: z.object({ x: z.number(), y: z.number() }).passthrough(), data: dataSchema }).passthrough()
 const edgeSchema = z.object({ id: z.string().min(1), source: z.string(), target: z.string(), sourceHandle: z.string().nullish(), targetHandle: z.string().nullish() }).passthrough()
 const documentSchema = z.object({ schemaVersion: z.literal(1), nodes: z.array(nodeSchema), edges: z.array(edgeSchema), viewport: z.object({ x: z.number(), y: z.number(), zoom: z.number() }).passthrough(), variables: z.record(z.string(), z.unknown()).optional(), ibm: z.record(z.string(), z.unknown()).optional() }).strict()
@@ -42,7 +43,15 @@ function cloneSnapshot(nodes: LocalNode[], edges: LocalEdge[], contextVariables:
 const defaultOutputId = '__tabula_default_output__'
 const conditionColors = { intent: '#4d7cff', entity: '#00c896', validation: '#a855f7', boolean: '#ffb020' }
 const conditionSymbols = { intent: '#', entity: '@', validation: '$', boolean: '' }
-export const NodeActions = createContext<{ editing: boolean; remove: (id: string) => void; renameOutput: (id: string, outputId: string, name: string) => void; addOutput: (id: string) => void; setWait: (id: string, wait: boolean) => void; optionTargetIds?: Set<string>; fallbackTargetIds?: Set<string> } | null>(null)
+type StickyColor = 'yellow' | 'pink' | 'blue' | 'green'
+type StickyNote = { text: string; color?: StickyColor; collapsed?: boolean }
+const stickyColors: { id: StickyColor; label: string }[] = [
+  { id: 'yellow', label: 'Amarelo' },
+  { id: 'pink', label: 'Rosa' },
+  { id: 'blue', label: 'Azul' },
+  { id: 'green', label: 'Verde' },
+]
+export const NodeActions = createContext<{ editing: boolean; remove: (id: string) => void; renameOutput: (id: string, outputId: string, name: string) => void; addOutput: (id: string) => void; setWait: (id: string, wait: boolean) => void; setNote?: (id: string, note: StickyNote | null) => void; optionTargetIds?: Set<string>; fallbackTargetIds?: Set<string> } | null>(null)
 function conditionType(data: LocalData): 'intent' | 'entity' | 'validation' | 'boolean' {
   return data.conditionType === 'entity' || data.conditionType === 'validation' || data.conditionType === 'boolean' ? data.conditionType : 'intent'
 }
@@ -85,10 +94,25 @@ export function LocalNodeView({ id, data, type }: NodeProps<LocalNode>) {
   const waits = nodeWaitsForInput({ type, data })
   const canSetWait = type === 'text' || type === 'generative' || type === 'question'
   const knownWaitValue = data.waitForUserInput === undefined || typeof data.waitForUserInput === 'boolean'
+  const note = data.note ?? null
+  const noteHasContent = Boolean(note?.text?.trim())
+  const noteVisible = Boolean(note && !note.collapsed)
   return <div className={`diagram-node local-node diagram-node-${generative ? 'generative' : type === 'options' ? 'options' : 'text'}${waits ? ' diagram-node-question' : ''}`} style={{ '--node-accent': nodeColor(data, type) } as CSSProperties}>
+    {noteVisible && note && <div className={`local-node-sticky sticky-${note.color ?? 'yellow'} nodrag nopan`} onClick={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}>
+      <div className="local-node-sticky-bar">
+        <span className="local-node-sticky-title">Nota</span>
+        <div className="local-node-sticky-actions">
+          {actions.editing && stickyColors.map(item => <button key={item.id} type="button" className={`sticky-dot sticky-dot-${item.id}${(note.color ?? 'yellow') === item.id ? ' is-active' : ''}`} aria-label={`Cor ${item.label} da nota`} title={item.label} onClick={() => actions.setNote?.(id, { ...note, color: item.id })} />)}
+          <button type="button" className="local-node-sticky-close" aria-label={`Fechar nota de ${data.label || label}`} title="Fechar nota (mantém o conteúdo)" onClick={() => actions.setNote?.(id, { ...note, collapsed: true })}>×</button>
+        </div>
+      </div>
+      <textarea aria-label={`Nota de ${data.label || label}`} placeholder="Escreva uma anotação..." value={note.text} disabled={!actions.editing} rows={2} onChange={event => actions.setNote?.(id, { ...note, text: event.target.value })} />
+    </div>}
     <div className="local-node-header"><div className="local-node-badges">
       {(canSetWait || type === 'options') && <button type="button" className="local-node-wait-toggle nodrag nopan" aria-label={`Aguardar resposta em ${data.label || label}`} aria-pressed={waits} disabled={!actions.editing || !canSetWait || !knownWaitValue} title={type === 'options' ? 'Nós de opções aguardam a escolha do usuário.' : !knownWaitValue ? 'Comportamento não reconhecido; valor preservado.' : waits ? 'Aguardando resposta do usuário' : 'Ativar espera por resposta'} onClick={event => { event.stopPropagation(); actions.setWait(id, !waits) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16" rx="1" /><rect x="14" y="4" width="4" height="16" rx="1" /></svg></button>}
       {(type === 'text' || type === 'question') && !generative && <span className="local-node-text-icon" role="img" aria-label="Padrão" title="Padrão"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z" /><path d="M8 9h8M8 13h5" /></svg></span>}{data.isOpen === true && <span title="Nó aberto: acessível de qualquer ponto do fluxo quando sua condição corresponder">Aberto</span>}{generative && <b className="local-node-generative" title="Resposta Generativa">✦</b>}{type === 'options' && <b title="Opções">⊞</b>}</div><strong className="diagram-node-title">{data.label || label}</strong>
+      {note ? <button className={`local-node-note-badge sticky-${note.color ?? 'yellow'}${noteHasContent ? ' has-content' : ''} nodrag nopan`} type="button" aria-label={note.collapsed ? `Mostrar nota de ${data.label || label}` : `Esconder nota de ${data.label || label}`} aria-pressed={!note.collapsed} title={noteHasContent ? `Nota: ${note.text.trim().slice(0, 80)} (clique para ${note.collapsed ? 'mostrar' : 'esconder'})` : `Nota vazia (clique para ${note.collapsed ? 'mostrar' : 'esconder'})`} onClick={event => { event.stopPropagation(); actions.setNote?.(id, { ...note, collapsed: !note.collapsed }) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M5 4h14v11l-5 5H5V4Z" /><path d="M14 20v-5h5" /></svg></button>
+        : actions.editing && <button className="local-node-note-btn nodrag" type="button" aria-label={`Adicionar nota em ${data.label || label}`} title="Adicionar nota adesiva" onClick={event => { event.stopPropagation(); actions.setNote?.(id, { text: '', color: 'yellow', collapsed: false }) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"><path d="M5 4h14v11l-5 5H5V4Z" /><path d="M14 20v-5h5" /></svg></button>}
       {actions.editing && <button className="local-node-delete nodrag" type="button" aria-label={`Excluir ${data.label || label}`} onClick={event => { event.stopPropagation(); actions.remove(id) }}><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 6h16M9 6V4h6v2m-9 0 1 14h10l1-14M10 10v6m4-6v6" /></svg></button>}</div>
     <div className="local-node-condition" aria-label={entryCondition ? `Condição de entrada: ${entryCondition}` : 'Sem condição de entrada'}>{entryCondition ? <strong>{entryCondition}</strong> : null}</div>
     <div className="local-node-ports">
@@ -617,6 +641,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
       const haystack = [
         node.data.label ?? '',
         node.data.text ?? '',
+        node.data.note?.text ?? '',
         entryConditionText(node.data),
         varsText,
         outputsText,
@@ -703,6 +728,25 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
               return { ...node, data: { ...node.data, outputs: [...outputs, { id: crypto.randomUUID(), name: `Opção ${outputs.length + 1}` }] } }
             }))
             setDirty(true)
+          },
+          setNote: (id, nextNote) => {
+            const currentNode = nodes.find(node => node.id === id)
+            const onlyToggleCollapse = Boolean(
+              nextNote && currentNode?.data.note
+              && nextNote.text === currentNode.data.note.text
+              && (nextNote.color ?? 'yellow') === (currentNode.data.note.color ?? 'yellow')
+              && nextNote.collapsed !== currentNode.data.note.collapsed,
+            )
+            if (!editing && !onlyToggleCollapse) return
+            if (editing && !onlyToggleCollapse) recordHistory(nextNote ? 'edit' : 'discrete')
+            setNodes(previous => previous.map(node => {
+              if (node.id !== id) return node
+              const nextData = { ...node.data }
+              if (nextNote) nextData.note = nextNote
+              else delete nextData.note
+              return { ...node, data: nextData }
+            }))
+            if (editing) setDirty(true)
           },
         }}><div className="canvas-stage"><CanvasMenu local canCreate={editing} onCreateModule={() => {
           if (!editing) return
@@ -825,6 +869,17 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
                 updateData({ variables: [...variables, { id: crypto.randomUUID(), name: nextToken, value: '', scope: 'context' as const }] })
               }}><option value="">Selecione uma variável...</option>{unassignedTokens.map(token => <option key={token} value={token}>{token}</option>)}</select></label>}</>}</details>
             })()}
+            {inspectorNode.type !== 'group' && <details open={Boolean(inspectorNode.data.note)}><summary>Nota adesiva{inspectorNode.data.note ? ' (ativa)' : ''}</summary>{inspectorNode.data.note ? <>
+              <div className="inspector-sticky-colors">
+                <span>Cor</span>
+                <div>{stickyColors.map(item => <button key={item.id} type="button" disabled={!editing} className={`sticky-dot sticky-dot-${item.id}${(inspectorNode.data.note?.color ?? 'yellow') === item.id ? ' is-active' : ''}`} aria-label={`Cor ${item.label}`} title={item.label} onClick={() => updateData({ note: { ...inspectorNode.data.note!, color: item.id } })} />)}</div>
+              </div>
+              <label>Texto da nota adesiva<textarea disabled={!editing} placeholder="Anotação para documentação ou revisão..." value={inspectorNode.data.note.text} onChange={event => updateData({ note: { ...inspectorNode.data.note!, text: event.target.value } })} /></label>
+              <Button disabled={!editing} variant="outline" onClick={() => updateData({ note: undefined })}>Remover nota</Button>
+            </> : <>
+              <p className="inspector-note">Adicione um post-it vinculado a este nó para documentar regras ou revisões. Ele acompanha o nó ao movê-lo.</p>
+              <Button disabled={!editing} variant="outline" onClick={() => updateData({ note: { text: '', color: 'yellow' } })}>Adicionar nota adesiva</Button>
+            </>}</details>}
           </>}</aside>
         </div></NodeActions.Provider>
       </>}

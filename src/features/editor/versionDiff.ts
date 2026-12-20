@@ -68,6 +68,7 @@ function describeNodeChanges(base: Node<Record<string, unknown>>, target: Node<R
   if (stableJson(b.waitForUserInput) !== stableJson(t.waitForUserInput)) changes.push('Aguardar resposta')
   if (stableJson(b.outputs ?? []) !== stableJson(t.outputs ?? [])) changes.push('Opções / Saídas')
   if (stableJson(b.variables ?? []) !== stableJson(t.variables ?? [])) changes.push('Variáveis atribuídas')
+  if (stableJson(b.note ?? null) !== stableJson(t.note ?? null)) changes.push('Nota adesiva')
   if ((base.parentId ?? null) !== (target.parentId ?? null)) changes.push('Módulo')
   return changes
 }
