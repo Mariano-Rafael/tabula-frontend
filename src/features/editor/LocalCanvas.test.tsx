@@ -741,4 +741,23 @@ describe('canvas local com API fixture', () => {
     await user.click(screen.getByRole('button', { name: 'Organizar' }))
     expect(screen.getByRole('status')).toHaveTextContent('Não salvo')
   })
+
+  it('salva um template reutilizável e insere cópia no canvas', async () => {
+    window.localStorage.removeItem('tabula:templates:v1')
+    setup(vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith('/draft') && init.method === 'GET') return response(initial, 200, { ETag: '"1"' })
+      throw new Error(`Rota inesperada: ${url}`)
+    }))
+    const user = userEvent.setup()
+    await screen.findByTestId('local-canvas')
+    const menu = screen.getByRole('complementary', { name: 'Menu do diagrama' })
+    await user.click(within(menu).getByRole('button', { name: 'Criar Template' }))
+    const drawer = screen.getByRole('complementary', { name: 'Templates' })
+    await user.type(within(drawer).getByLabelText('Nome do template'), 'Saudação padrão')
+    await user.click(within(drawer).getByRole('button', { name: 'Salvar template' }))
+    expect(within(drawer).getByText('Saudação padrão')).toBeInTheDocument()
+    await user.click(within(drawer).getByRole('button', { name: 'Inserir no canvas' }))
+    expect(screen.getAllByRole('button', { name: 'Início' })).toHaveLength(2)
+    window.localStorage.removeItem('tabula:templates:v1')
+  })
 })

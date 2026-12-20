@@ -8,7 +8,8 @@ import { ApiError, errorMessage, request } from '../../shared/api/client'
 import { Button } from '../../shared/ui/button'
 import { useConfirm } from '../../shared/ui/ConfirmDialog'
 import { CanvasMenu, visualLabels } from './CanvasMenu'
-import { CanvasResources } from './CanvasResources'
+import { CanvasResources, type ResourcePanelKind } from './CanvasResources'
+import { createTemplate, loadTemplates, saveTemplates, type FlowTemplate } from './flowTemplates'
 import { canvasEdgeTypes } from './CanvasEdge'
 import { copySelection, pasteSelection } from './canvasClipboard'
 import { alignNodes } from './alignment'
@@ -147,8 +148,9 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
   const [edges, setEdges] = useState<LocalEdge[]>([])
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, zoom: 1 })
   const [contextVariables, setContextVariables] = useState<Record<string, unknown> | undefined>()
-  const [resourcePanel, setResourcePanel] = useState<'modules' | 'variables' | 'addVariable' | null>(null)
-  const lastResourcePanelRef = useRef<'modules' | 'variables' | 'addVariable'>('variables')
+  const [templates, setTemplates] = useState<FlowTemplate[]>(() => loadTemplates())
+  const [resourcePanel, setResourcePanel] = useState<ResourcePanelKind | null>(null)
+  const lastResourcePanelRef = useRef<ResourcePanelKind>('variables')
   const [selected, setSelected] = useState<string | null>(null)
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null)
   const lastInspectorRef = useRef<{ node?: LocalNode; edgeId?: string; edgeObj?: LocalEdge | null } | null>(null)
@@ -513,8 +515,37 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
     lastResourcePanelRef.current = resourcePanel
   }
   const activeResourcePanel = resourcePanel ?? lastResourcePanelRef.current
-  function showResources(panel: 'modules' | 'variables' | 'addVariable') {
+  function showResources(panel: ResourcePanelKind) {
     setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setResourcePanel(prev => prev === panel ? null : panel)
+  }
+  function handleCreateTemplate(name: string, description: string, scope: 'selected' | 'all') {
+    const ids = scope === 'selected' && selectedIds.size > 0 ? selectedIds : new Set(nodes.map(node => node.id))
+    const picked = copySelection(nodes, edges, ids)
+    if (picked.nodes.length === 0) return
+    const next = [createTemplate({ name, description, nodes: picked.nodes, edges: picked.edges }), ...templates]
+    setTemplates(next)
+    saveTemplates(next)
+    setResourcePanel('templates')
+  }
+  function handleInsertTemplate(template: FlowTemplate) {
+    if (!editing || template.nodes.length === 0) return
+    recordHistory('discrete')
+    const hasStart = nodes.some(node => node.data.isStart === true)
+    const pasted = pasteSelection({ nodes: template.nodes as LocalNode[], edges: template.edges as LocalEdge[] }, 60)
+    const insertedNodes = hasStart
+      ? pasted.nodes.map(node => node.data.isStart === true ? { ...node, data: { ...node.data, isStart: false } } : node)
+      : pasted.nodes
+    setNodes(previous => [...previous, ...insertedNodes])
+    setEdges(previous => [...previous, ...pasted.edges])
+    setSelectedIds(new Set(insertedNodes.map(node => node.id)))
+    setSelectedEdgeIds(new Set(pasted.edges.map(edge => edge.id)))
+    setSelected(null); setSelectedEdge(null); setResourcePanel(null)
+    setDirty(true)
+  }
+  function handleDeleteTemplate(id: string) {
+    const next = templates.filter(item => item.id !== id)
+    setTemplates(next)
+    saveTemplates(next)
   }
   function changeModule(nodeId: string, moduleId: string) {
     if (!editing) return
@@ -668,7 +699,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
           const id = crypto.randomUUID()
           setNodes(previous => [{ id, type: 'group', position: { x: 80 + modules.length * 40, y: 80 + modules.length * 40 }, style: { width: 540, height: 300 }, data: { label: 'Novo módulo', module: true } }, ...previous])
           setResourcePanel(null); setSelected(id); setSelectedIds(new Set([id])); setSelectedEdge(null); setDirty(true)
-        }} onShowModules={() => showResources('modules')} onShowVariables={() => showResources('variables')} onAddVariable={() => showResources('addVariable')} onCreate={type => {
+        }} onShowModules={() => showResources('modules')} onShowVariables={() => showResources('variables')} onAddVariable={() => showResources('addVariable')} onCreateTemplate={() => showResources('createTemplate')} onShowTemplates={() => showResources('templates')} onCreate={type => {
           if (!editing) return
           recordHistory('discrete')
           const index = nodes.length
@@ -730,7 +761,7 @@ export function LocalCanvas({ flowId, projectId, source, canEdit, onDirtyChange,
           <ReactFlow colorMode={theme} onInit={setFlowInstance} nodes={nodes.map(node => ({ ...node, selected: selectedIds.has(node.id) || node.id === selected }))} edges={renderedEdges} nodeTypes={localTypes} edgeTypes={canvasEdgeTypes} onNodesChange={changeNodes} onEdgesChange={changeEdges} onConnect={connect} onNodeClick={(event, node) => { setResourcePanel(null); setSearchOpen(false); if (!event.shiftKey && !event.ctrlKey && !event.metaKey) { setSelected(currentSelected => currentSelected === node.id ? null : node.id); setSelectedIds(new Set([node.id])); setSelectedEdge(null); setSelectedEdgeIds(new Set()) } else { setSelected(null); setSelectedEdge(null) } if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true }) }} onEdgeClick={(_, edge) => { setResourcePanel(null); setSearchOpen(false); setSelected(null); setSelectedIds(new Set()); setSelectedEdge(edge.id); setSelectedEdgeIds(new Set([edge.id])) }} onPaneClick={() => { setResourcePanel(null); setSearchOpen(false); setValidatorOpen(false); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()); canvasRef.current?.focus({ preventScroll: true }) }} selectionOnDrag panOnDrag={[1, 2]} nodesDraggable={editing} nodesConnectable={editing} elementsSelectable deleteKeyCode={null} defaultViewport={query.data.document.viewport} minZoom={0.01} maxZoom={100} onMoveEnd={(_, next) => { if (!exportingRef.current && (next.x !== viewport.x || next.y !== viewport.y || next.zoom !== viewport.zoom)) setViewport(next) }}><Background color={theme === 'dark' ? '#29292e' : '#c7ccd6'} gap={16} size={1} /><Controls /><MiniMap pannable zoomable ariaLabel="Minimapa do diagrama" nodeColor={node => node.type === 'group' ? '#7c4dff' : nodeColor(node.data, node.type)} maskColor={theme === 'dark' ? 'rgba(9, 9, 11, 0.65)' : 'rgba(22, 40, 77, 0.08)'} /><AlignmentLines horizontal={lines.horizontal} vertical={lines.vertical} /></ReactFlow>{managed
             ? <RuntimeChat projectId={projectId ?? null} flowId={flowId} versionId={source} versionRevision={initialized.current?.revision ?? null} canvas={(initialized.current?.document ?? null) as RuntimeCanvas | null} ready={runtimeReady} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPendingChange={setChatBusy} />
             : <LocalChat nodes={nodes} edges={edges} initialContext={contextVariables} flowId={flowId} versionId={source} versionRevision={null} canvasDirty={dirty} ready={!!query.data} showButton={!selectedNode && !selectedEdge && !resourcePanel} onPersistencePending={setChatBusy} />}</div>
-          <CanvasResources open={resourcePanel !== null} panel={activeResourcePanel} variables={contextVariables ?? {}} modules={modules.map(module => ({ id: module.id, label: module.data.label || 'Módulo' }))} editing={editing} onClose={() => setResourcePanel(null)} onVariablesChange={next => { if (!editing) return; recordHistory('edit'); setContextVariables(next); setDirty(true) }} onSelectModule={id => { setResourcePanel(null); setSelected(id); setSelectedIds(new Set([id])) }} />
+          <CanvasResources open={resourcePanel !== null} panel={activeResourcePanel} variables={contextVariables ?? {}} modules={modules.map(module => ({ id: module.id, label: module.data.label || 'Módulo' }))} templates={templates} selectedCount={selectedIds.size} totalNodesCount={nodes.length} editing={editing} onClose={() => setResourcePanel(null)} onVariablesChange={next => { if (!editing) return; recordHistory('edit'); setContextVariables(next); setDirty(true) }} onSelectModule={id => { setResourcePanel(null); setSelected(id); setSelectedIds(new Set([id])) }} onCreateTemplate={handleCreateTemplate} onInsertTemplate={handleInsertTemplate} onDeleteTemplate={handleDeleteTemplate} />
           <aside ref={inspectorOpen ? inspectorRef : undefined} className={`canvas-inspector node-inspector${inspectorOpen ? ' is-open' : ''}`} aria-label="Detalhes do nó" aria-hidden={!inspectorOpen || undefined} onKeyDown={event => { if (inspectorOpen && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) } }}><div className="inspector-heading"><h3>{inspectorEdge ? 'Conexão selecionada' : 'Editar nó'}</h3><button type="button" className="inspector-close" aria-label="Fechar detalhes do nó" tabIndex={inspectorOpen ? 0 : -1} onClick={() => { setSelected(null); setSelectedEdge(null); setSelectedIds(new Set()); setSelectedEdgeIds(new Set()) }}>×</button></div>{inspectorEdge ? <>{inspectorEdgeObj && <><label className="canvas-checkbox"><input type="checkbox" disabled={!editing} checked={inspectorEdgeObj.data?.isFallback === true} onChange={event => toggleEdgeFallback(inspectorEdgeObj.id, event.target.checked)} /> Conexão de fallback</label><p className="inspector-note">Usada quando nenhuma outra saída do nó de origem corresponder (máximo 1 por nó).</p></>}<Button disabled={!editing} variant="outline" onClick={async () => { const id = inspectorEdge; if (!await confirm('Remover esta conexão?')) return; const state = current.current; if (!state.editing || state.selectedEdge !== id || state.flowId !== flowId || state.source !== source) return; recordHistory('discrete'); setEdges(previous => previous.filter(edge => edge.id !== id)); setSelectedEdge(null); setSelectedEdgeIds(new Set()); setDirty(true) }}>Remover conexão</Button></> : inspectorNode && <>
             {inspectorNode.type !== 'group' && (selectedIsFallbackNode
               ? <><label>Condição de entrada<input value="Fallback" disabled readOnly /></label><p className="inspector-note">Condição fixa para nós ligados exclusivamente por uma conexão de fallback.</p></>

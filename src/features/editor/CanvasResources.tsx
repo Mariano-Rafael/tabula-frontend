@@ -1,33 +1,64 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '../../shared/ui/button'
 import { useConfirm } from '../../shared/ui/ConfirmDialog'
+import type { FlowTemplate } from './flowTemplates'
 import { useOutsideInspector } from './useOutsideInspector'
 
-export function CanvasResources({ open, panel, variables, modules, editing, onClose, onVariablesChange, onSelectModule }: {
+export type ResourcePanelKind = 'modules' | 'variables' | 'addVariable' | 'templates' | 'createTemplate'
+
+export function CanvasResources({
+  open,
+  panel,
+  variables,
+  modules,
+  templates = [],
+  selectedCount = 0,
+  totalNodesCount = 0,
+  editing,
+  onClose,
+  onVariablesChange,
+  onSelectModule,
+  onCreateTemplate,
+  onInsertTemplate,
+  onDeleteTemplate,
+}: {
   open: boolean
-  panel: 'modules' | 'variables' | 'addVariable'
+  panel: ResourcePanelKind
   variables: Record<string, unknown>
   modules: { id: string; label: string }[]
+  templates?: FlowTemplate[]
+  selectedCount?: number
+  totalNodesCount?: number
   editing: boolean
   onClose: () => void
   onVariablesChange: (variables: Record<string, unknown>) => void
   onSelectModule: (id: string) => void
+  onCreateTemplate?: (name: string, description: string, scope: 'selected' | 'all') => void
+  onInsertTemplate?: (template: FlowTemplate) => void
+  onDeleteTemplate?: (id: string) => void
 }) {
   const [name, setName] = useState('')
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
+  const [tplName, setTplName] = useState('')
+  const [tplDescription, setTplDescription] = useState('')
+  const [tplScope, setTplScope] = useState<'selected' | 'all'>('all')
+  const [tplError, setTplError] = useState('')
   const nameInputRef = useRef<HTMLInputElement>(null)
+  const tplNameInputRef = useRef<HTMLInputElement>(null)
   const confirm = useConfirm()
   const inspectorRef = useOutsideInspector(open, false, onClose, '.canvas-menu')
-
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
 
   useEffect(() => {
     if (open && panel === 'addVariable') {
       nameInputRef.current?.focus({ preventScroll: true })
+    } else if (open && panel === 'createTemplate') {
+      setTplScope(selectedCount > 0 ? 'selected' : 'all')
+      tplNameInputRef.current?.focus({ preventScroll: true })
     }
-  }, [open, panel])
+  }, [open, panel, selectedCount])
 
   useEffect(() => {
     if (!open) return
@@ -44,6 +75,7 @@ export function CanvasResources({ open, panel, variables, modules, editing, onCl
 
   useEffect(() => {
     setError('')
+    setTplError('')
   }, [panel, open])
 
   const normalizedInputKey = name.trim().replace(/^\$/, '')
@@ -60,10 +92,20 @@ export function CanvasResources({ open, panel, variables, modules, editing, onCl
     setName(''); setValue(''); setError('')
   }
 
-  const displayError = error || (isDuplicate ? 'Já existe uma variável com esse nome.' : '')
+  function submitTemplate(event: React.FormEvent) {
+    event.preventDefault()
+    const trimmed = tplName.trim()
+    if (!trimmed) { setTplError('Informe um nome para o template.'); return }
+    const countToSave = tplScope === 'selected' ? selectedCount : totalNodesCount
+    if (countToSave === 0) { setTplError('Adicione ou selecione ao menos um nó no canvas para salvar como template.'); return }
+    onCreateTemplate?.(trimmed, tplDescription.trim(), tplScope)
+    setTplName(''); setTplDescription(''); setTplError('')
+  }
 
+  const displayError = error || (isDuplicate ? 'Já existe uma variável com esse nome.' : '')
+  const isTemplatePanel = panel === 'templates' || panel === 'createTemplate'
   const entries = Object.entries(variables)
-  const count = panel === 'modules' ? modules.length : entries.length
+  const count = panel === 'modules' ? modules.length : isTemplatePanel ? templates.length : entries.length
 
   const createForm = editing ? <form className="resource-create-card" onSubmit={addVariable}>
     <div className="resource-create-header">
@@ -79,18 +121,39 @@ export function CanvasResources({ open, panel, variables, modules, editing, onCl
     <Button type="submit">Adicionar</Button>
   </form> : null
 
+  const createTemplateForm = editing ? <form className="resource-create-card" onSubmit={submitTemplate}>
+    <div className="resource-create-header">
+      <span className="resource-create-icon" aria-hidden="true">⬡</span>
+      <div>
+        <h4>Salvar como template</h4>
+        <p>Reutilize um conjunto de nós em outros fluxos.</p>
+      </div>
+    </div>
+    <label>Nome do template<input ref={tplNameInputRef} placeholder="Ex.: Confirmação de CPF" maxLength={80} value={tplName} onChange={event => { setTplName(event.target.value); if (tplError) setTplError('') }} /></label>
+    <label>Descrição (opcional)<input placeholder="Ex.: Pede CPF e valida resposta" maxLength={160} value={tplDescription} onChange={event => setTplDescription(event.target.value)} /></label>
+    <label>Conteúdo do template<select value={tplScope} onChange={event => setTplScope(event.target.value as 'selected' | 'all')}>
+      <option value="all">Todo o fluxo ({totalNodesCount} {totalNodesCount === 1 ? 'nó' : 'nós'})</option>
+      {selectedCount > 0 && <option value="selected">Nós selecionados ({selectedCount})</option>}
+    </select></label>
+    {tplError && <p className="resource-form-error" role="alert">{tplError}</p>}
+    <Button type="submit">Salvar template</Button>
+  </form> : null
+
+  const panelAriaLabel = panel === 'modules' ? 'Módulos' : isTemplatePanel ? 'Templates' : 'Variáveis de contexto'
+  const panelEyebrow = panel === 'modules' ? 'ESTRUTURA' : isTemplatePanel ? 'BIBLIOTECA REUTILIZÁVEL' : 'VARIÁVEIS GLOBAIS'
+
   return <aside
     ref={open ? inspectorRef : undefined}
     className={`canvas-inspector canvas-drawer-left canvas-resources${open ? ' is-open' : ''}`}
-    aria-label={panel === 'modules' ? 'Módulos' : 'Variáveis de contexto'}
+    aria-label={panelAriaLabel}
     aria-hidden={!open || undefined}
     onKeyDown={event => { if (open && event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); onClose() } }}
   >
     <div className="inspector-heading resource-drawer-heading">
       <div>
-        <span className="inspector-eyebrow">{panel === 'modules' ? 'ESTRUTURA' : 'VARIÁVEIS GLOBAIS'}</span>
+        <span className="inspector-eyebrow">{panelEyebrow}</span>
         <div className="resource-title-row">
-          <h3>{panel === 'modules' ? 'Módulos' : 'Variáveis de contexto'}</h3>
+          <h3>{panelAriaLabel}</h3>
           <span className="resource-count-pill">{count}</span>
         </div>
       </div>
@@ -109,6 +172,36 @@ export function CanvasResources({ open, panel, variables, modules, editing, onCl
           <span className="resource-module-arrow" aria-hidden="true">→</span>
         </button>
       </li>)}</ul>}
+    </> : isTemplatePanel ? <>
+      {panel === 'createTemplate' && createTemplateForm}
+
+      <div className="resource-section-label">
+        <span>Templates salvos</span>
+        <span>{templates.length}</span>
+      </div>
+
+      {templates.length === 0 ? <div className="resource-empty">
+        <span className="resource-empty-icon" aria-hidden="true">⬡</span>
+        <p>Nenhum template salvo.</p>
+        <small>Salve subfluxos recorrentes (ex.: coleta de dados, pesquisa CSAT) para inserir com um clique.</small>
+      </div> : <div className="resource-var-list">{templates.map(tpl => <div className="resource-var-card" key={tpl.id}>
+        <div className="resource-var-card-head">
+          <strong className="resource-tpl-name">{tpl.name}</strong>
+          <button type="button" className="resource-var-delete" aria-label={`Remover template ${tpl.name}`} title={`Remover ${tpl.name}`} onClick={async () => {
+            if (!await confirm(`Remover o template "${tpl.name}"?`)) return
+            onDeleteTemplate?.(tpl.id)
+          }}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9"><path d="M4 6h16M9 6V4h6v2m-9 0 1 14h10l1-14M10 10v6m4-6v6" /></svg>
+          </button>
+        </div>
+        {tpl.description && <p className="resource-tpl-desc">{tpl.description}</p>}
+        <div className="resource-tpl-footer">
+          <span className="resource-tpl-meta">{tpl.nodes.length} {tpl.nodes.length === 1 ? 'nó' : 'nós'} · {tpl.edges.length} {tpl.edges.length === 1 ? 'conexão' : 'conexões'}</span>
+          <Button type="button" variant="outline" disabled={!editing} onClick={() => onInsertTemplate?.(tpl)}>Inserir no canvas</Button>
+        </div>
+      </div>)}</div>}
+
+      {panel === 'templates' && createTemplateForm}
     </> : <>
       {panel === 'addVariable' && createForm}
 

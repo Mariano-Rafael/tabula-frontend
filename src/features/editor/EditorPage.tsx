@@ -14,6 +14,7 @@ import { useCanEditPortfolio } from '../portfolios/permissions'
 import { buildLayout, EditorLoadError, loadEditor, type Diagram, type DiagramNode, type EditorSnapshot, type Layout, type VisualNodeType } from './contracts'
 import { CanvasMenu, visualLabels, type NewNodeType } from './CanvasMenu'
 import { LocalCanvas } from './LocalCanvas'
+import { VersionDiffPanel } from './VersionDiffPanel'
 import { DialogNodeEditor, dialogValues } from './DialogNodeEditor'
 import { useOutsideInspector } from './useOutsideInspector'
 import { useDeleteNode } from './useDeleteNode'
@@ -264,9 +265,10 @@ export function EditorPage() {
   const [page, setPage] = useState(0)
   const [dirty, setDirty] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [duplicateOpen, setDuplicateOpen] = useState(false)
-  const [duplicateName, setDuplicateName] = useState('')
-  const [duplicateError, setDuplicateError] = useState('')
+  const [versionFormMode, setVersionFormMode] = useState<'new' | 'duplicate' | null>(null)
+  const [versionFormName, setVersionFormName] = useState('')
+  const [versionFormError, setVersionFormError] = useState('')
+  const [diffOpen, setDiffOpen] = useState(false)
   const flow = useQuery({ queryKey: ['flow', flowId], queryFn: async ({ signal }) => (await request<Flow>(`/flows/${encodeURIComponent(flowId)}`, { signal })).data })
   const localFlow = useQuery({ queryKey: ['local-flow-check', flowId, flow.data?.editorManaged, flow.data?.targetId], enabled: !!flow.data, queryFn: ({ signal }) => isLocalFlow(flow.data!, signal) })
   const project = useQuery({ queryKey: ['project', flow.data?.projectId], enabled: !!flow.data, queryFn: async ({ signal }) => (await request<Project>(`/projects/${encodeURIComponent(flow.data!.projectId)}`, { signal })).data })
@@ -288,23 +290,23 @@ export function EditorPage() {
     },
     onError: error => { if (error instanceof ApiError && error.status === 409) void draft.refetch() },
   })
-  const duplicateVersion = useMutation({
-    mutationFn: async ({ name, sourceVersionId }: { name: string; sourceVersionId: string }) =>
+  const createManagedVersion = useMutation({
+    mutationFn: async ({ name, sourceVersionId }: { name: string; sourceVersionId?: string }) =>
       (await request<Version>(`/flows/${encodeURIComponent(flowId)}/editor-versions`, {
         method: 'POST',
         headers: { 'Idempotency-Key': crypto.randomUUID() },
-        body: JSON.stringify({ name, sourceVersionId }),
+        body: JSON.stringify(sourceVersionId ? { name, sourceVersionId } : { name }),
       })).data,
     onSuccess: async created => {
       await queryClient.invalidateQueries({ queryKey: ['versions', flowId] })
-      setDuplicateOpen(false)
-      setDuplicateName('')
-      setDuplicateError('')
+      setVersionFormMode(null)
+      setVersionFormName('')
+      setVersionFormError('')
       setDirty(false)
       setSearchParams(previous => { const params = new URLSearchParams(previous); params.set('version', created.id); return params }, { replace: true })
       setSource(created.id)
     },
-    onError: error => { setDuplicateError(errorMessage(error)) },
+    onError: error => { setVersionFormError(errorMessage(error)) },
   })
   const blocker = useBlocker(({ currentLocation, nextLocation }) => (dirty || saving || startDraft.isPending) && (currentLocation.pathname !== nextLocation.pathname))
   const blockerRef = useRef(blocker)
@@ -340,30 +342,49 @@ export function EditorPage() {
         {flow.data.editorManaged ? (() => {
           const activeVersionId = source ?? versions.data?.content[0]?.id ?? null
           const activeVersion = versions.data?.content.find(version => version.id === activeVersionId) ?? null
+          const nextVersionNumber = (versions.data?.content.reduce((max, v) => Math.max(max, v.number), 0) ?? 0) + 1
           const canEditFlow = !!permission.data && !flow.data.archived && project.data?.archived === false
           return <>
-          <div className="source-picker editor-source-picker"><span>Versão:</span>
-            {versions.isPending ? <span role="status">Carregando versões...</span> : versions.isError ? <span role="alert">Não foi possível carregar versões. <button className="text-link" onClick={() => void versions.refetch()}>Tentar novamente</button></span> : versions.data.content.length === 0 ? <span>Nenhuma versão encontrada.</span> : versions.data.content.map(version => <Button key={version.id} variant={activeVersionId === version.id ? 'default' : 'outline'} disabled={saving || duplicateVersion.isPending} onClick={() => void changeSource(version.id)}>{version.name || `Versão ${version.number}`}</Button>)}
-            {canEditFlow && activeVersionId && <Button variant="outline" disabled={saving || duplicateVersion.isPending} onClick={async () => {
+          <div className="source-picker editor-source-picker">
+            {versions.isPending ? <span role="status">Carregando versões...</span> : versions.isError ? <span role="alert">Não foi possível carregar versões. <button className="text-link" onClick={() => void versions.refetch()}>Tentar novamente</button></span> : versions.data.content.length === 0 ? <span>Nenhuma versão encontrada.</span> : <label className="version-select-field"><span>Versão:</span><select aria-label="Versão do fluxo" value={activeVersionId ?? ''} disabled={saving || createManagedVersion.isPending} onChange={event => { if (event.target.value) void changeSource(event.target.value) }}>{versions.data.content.map(version => <option key={version.id} value={version.id}>{version.name || `Versão ${version.number}`}</option>)}</select></label>}
+            {canEditFlow && <Button variant="outline" disabled={saving || createManagedVersion.isPending} onClick={async () => {
+              if (dirty && !await confirm('Descartar as alterações não salvas na versão atual para abrir uma nova versão limpa?')) return
+              setDiffOpen(false)
+              setVersionFormError('')
+              setVersionFormName(`Versão ${nextVersionNumber}`)
+              setVersionFormMode('new')
+            }}>Nova versão</Button>}
+            {canEditFlow && activeVersionId && <Button variant="outline" disabled={saving || createManagedVersion.isPending} onClick={async () => {
               if (dirty && !await confirm('Existem alterações não salvas na versão atual. A cópia será feita a partir da última versão salva. Continuar?')) return
-              setDuplicateError('')
-              setDuplicateName(`${activeVersion?.name || `Versão ${activeVersion?.number ?? ''}`.trim()} (cópia)`)
-              setDuplicateOpen(true)
+              setDiffOpen(false)
+              setVersionFormError('')
+              setVersionFormName(`${activeVersion?.name || `Versão ${activeVersion?.number ?? ''}`.trim()} (cópia)`)
+              setVersionFormMode('duplicate')
             }}>Duplicar versão</Button>}
+            {versions.data && versions.data.content.length >= 2 && <Button variant={diffOpen ? 'default' : 'outline'} disabled={saving || createManagedVersion.isPending} onClick={() => { setVersionFormMode(null); setDiffOpen(prev => !prev) }}>Comparar versões</Button>}
           </div>
-          {duplicateOpen && activeVersionId && <form className="panel duplicate-version-bar" onSubmit={event => {
+          {diffOpen && versions.data && versions.data.content.length >= 2 && <VersionDiffPanel
+            versions={versions.data.content}
+            initialBaseId={versions.data.content.find(v => v.id !== activeVersionId)?.id ?? versions.data.content[0].id}
+            initialTargetId={activeVersionId ?? versions.data.content[1].id}
+            onClose={() => setDiffOpen(false)}
+          />}
+          {versionFormMode && <form className="panel duplicate-version-bar" onSubmit={event => {
             event.preventDefault()
-            const trimmed = duplicateName.trim()
-            if (!trimmed) { setDuplicateError('Informe um nome para a nova versão.'); return }
-            setDuplicateError('')
-            duplicateVersion.mutate({ name: trimmed, sourceVersionId: activeVersionId })
+            const trimmed = versionFormName.trim()
+            if (!trimmed) { setVersionFormError('Informe um nome para a nova versão.'); return }
+            setVersionFormError('')
+            createManagedVersion.mutate({
+              name: trimmed,
+              ...(versionFormMode === 'duplicate' && activeVersionId ? { sourceVersionId: activeVersionId } : {}),
+            })
           }}>
-            <label>Nome da nova versão<input value={duplicateName} maxLength={120} autoFocus disabled={duplicateVersion.isPending} onChange={event => { setDuplicateName(event.target.value); if (duplicateError) setDuplicateError('') }} /></label>
+            <label>{versionFormMode === 'new' ? 'Nome da nova versão limpa' : 'Nome da nova versão'}<input value={versionFormName} maxLength={120} autoFocus disabled={createManagedVersion.isPending} onChange={event => { setVersionFormName(event.target.value); if (versionFormError) setVersionFormError('') }} /></label>
             <div className="duplicate-version-actions">
-              <Button type="submit" disabled={duplicateVersion.isPending}>{duplicateVersion.isPending ? 'Duplicando...' : 'Criar cópia'}</Button>
-              <Button type="button" variant="outline" disabled={duplicateVersion.isPending} onClick={() => { setDuplicateOpen(false); setDuplicateError('') }}>Cancelar</Button>
+              <Button type="submit" disabled={createManagedVersion.isPending}>{createManagedVersion.isPending ? 'Criando...' : versionFormMode === 'new' ? 'Criar versão' : 'Criar cópia'}</Button>
+              <Button type="button" variant="outline" disabled={createManagedVersion.isPending} onClick={() => { setVersionFormMode(null); setVersionFormError('') }}>Cancelar</Button>
             </div>
-            {duplicateError && <p className="error-box" role="alert">{duplicateError}</p>}
+            {versionFormError && <p className="error-box" role="alert">{versionFormError}</p>}
           </form>}
           {versions.data && <Pagination result={versions.data} page={page} onChange={next => { void (async () => {
             if (saving || (dirty && !await confirm('Descartar as alterações não salvas?'))) return

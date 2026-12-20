@@ -13,7 +13,7 @@ const resourceGroups = [
   { title: 'Dados', items: [{ label: 'Variáveis de contexto', icon: '{}' }] },
 ]
 
-export function CanvasMenu({ canCreate, onCreate, local = false, onCreateModule, onShowModules, onShowVariables, onAddVariable }: { canCreate: boolean; onCreate: (type: NewNodeType) => void; local?: boolean; onCreateModule?: () => void; onShowModules?: () => void; onShowVariables?: () => void; onAddVariable?: () => void }) {
+export function CanvasMenu({ canCreate, onCreate, local = false, onCreateModule, onShowModules, onShowVariables, onAddVariable, onCreateTemplate, onShowTemplates }: { canCreate: boolean; onCreate: (type: NewNodeType) => void; local?: boolean; onCreateModule?: () => void; onShowModules?: () => void; onShowVariables?: () => void; onAddVariable?: () => void; onCreateTemplate?: () => void; onShowTemplates?: () => void }) {
   if (local) return <aside className="canvas-menu canvas-menu-local" aria-label="Menu do diagrama">
     <section className="canvas-menu-section">
       <h3 className="canvas-menu-heading">Nós</h3>
@@ -28,7 +28,8 @@ export function CanvasMenu({ canCreate, onCreate, local = false, onCreateModule,
       <button type="button" onClick={onShowModules}><span className="canvas-menu-icon canvas-menu-icon-module" aria-hidden="true">☰</span><span className="canvas-menu-resource-label">Ver Módulos Existentes</span></button>
     </div></section>
     <section className="canvas-menu-section"><h3 className="canvas-menu-heading">Templates</h3><div className="canvas-menu-list">
-      {['Criar Template', 'Ver Templates Existentes'].map((label, index) => <div className="canvas-menu-resource" key={label}><span className="canvas-menu-icon canvas-menu-icon-template" aria-hidden="true">{index ? '☰' : '⬡'}</span><span className="canvas-menu-resource-label">{label}</span><span className="canvas-menu-badge">Em breve</span></div>)}
+      <button type="button" disabled={!canCreate} onClick={onCreateTemplate}><span className="canvas-menu-icon canvas-menu-icon-template" aria-hidden="true">⬡</span><span className="canvas-menu-resource-label">Criar Template</span></button>
+      <button type="button" onClick={onShowTemplates}><span className="canvas-menu-icon canvas-menu-icon-template" aria-hidden="true">☰</span><span className="canvas-menu-resource-label">Ver Templates Existentes</span></button>
     </div></section>
     <section className="canvas-menu-section"><h3 className="canvas-menu-heading">Variáveis de contexto</h3><div className="canvas-menu-list">
       <button type="button" onClick={onShowVariables}><span className="canvas-menu-icon canvas-menu-icon-variable" aria-hidden="true">$$</span><span className="canvas-menu-resource-label">Ver Variáveis</span></button>

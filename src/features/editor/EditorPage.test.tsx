@@ -560,6 +560,36 @@ describe('canvas com React Flow simulado e API fixture', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(call => call[0].endsWith('/flows/f1/editor-versions') && call[1]?.method === 'POST')).toBe(true))
     const postCall = fetchMock.mock.calls.find(call => call[0].endsWith('/flows/f1/editor-versions') && call[1]?.method === 'POST')!
     expect(JSON.parse(String(postCall[1]?.body))).toEqual({ name: 'Versão 2', sourceVersionId: 'v1' })
-    expect(await screen.findByRole('button', { name: 'Versão 2' })).toBeInTheDocument()
+    expect(await screen.findByRole('option', { name: 'Versão 2' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Versão do fluxo')).toHaveValue('v2')
+  })
+
+  it('cria uma nova versão limpa sem sourceVersionId e abre automaticamente', async () => {
+    const versionsList = [{ id: 'v1', flowId: 'f1', number: 1, name: 'Versão 1', revision: 1, createdAt: '' }]
+    const fallback = fixture({ managed: true })
+    const fetchMock = vi.fn(async (url: string, init: RequestInit = {}) => {
+      if (url.includes('/flows/f1/versions?')) return json(page(versionsList))
+      if (url.endsWith('/flows/f1/editor-versions') && init.method === 'POST') {
+        const body = JSON.parse(String(init.body))
+        const created = { id: 'v2', flowId: 'f1', number: 2, name: body.name, revision: 1, createdAt: '' }
+        versionsList.push(created)
+        return json(created, 201, { ETag: '"1"' })
+      }
+      if (url.endsWith('/versions/v2')) return json({ id: 'v2', flowId: 'f1', revision: 1 })
+      if (url.endsWith('/versions/v2/canvas')) return json({ schemaVersion: 1, nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }, 200, { ETag: '"1"' })
+      return fallback(url, init)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(await screen.findByRole('button', { name: 'Nova versão' }))
+    const input = screen.getByLabelText('Nome da nova versão limpa')
+    expect(input).toHaveValue('Versão 2')
+    await user.click(screen.getByRole('button', { name: 'Criar versão' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(call => call[0].endsWith('/flows/f1/editor-versions') && call[1]?.method === 'POST')).toBe(true))
+    const postCall = fetchMock.mock.calls.find(call => call[0].endsWith('/flows/f1/editor-versions') && call[1]?.method === 'POST')!
+    expect(JSON.parse(String(postCall[1]?.body))).toEqual({ name: 'Versão 2' })
+    expect(await screen.findByRole('option', { name: 'Versão 2' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Versão do fluxo')).toHaveValue('v2')
   })
 })
