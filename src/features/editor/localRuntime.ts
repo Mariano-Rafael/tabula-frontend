@@ -47,6 +47,7 @@ export interface RuntimeEdge {
   target: string
   sourceHandle?: string | null
   targetHandle?: string | null
+  data?: { isFallback?: unknown; [key: string]: unknown }
 }
 
 export interface Session {
@@ -101,10 +102,18 @@ export function nodeResponseText(node: RuntimeNode): string {
   return textValue(node.data.text)
 }
 
-export function nodeOptions(node: RuntimeNode): ChatOption[] {
+export function nodeOptions(node: RuntimeNode, edges?: RuntimeEdge[]): ChatOption[] {
   if (!isOptionsNode(node)) return []
   const outputs = node.data.outputs?.length ? node.data.outputs : [{ id: defaultOutputId, name: 'Continuar' }]
-  return outputs.map(output => ({ id: output.id, label: output.name || 'Opção sem nome' }))
+  return outputs
+    .filter(output => {
+      if (normalize(output.name || '') === 'fallback') return false
+      if (!edges) return true
+      const outgoing = edges.filter(edge => edge.source === node.id && edge.sourceHandle === output.id)
+      if (outgoing.length > 0 && outgoing.every(edge => edge.data?.isFallback === true)) return false
+      return true
+    })
+    .map(output => ({ id: output.id, label: output.name || 'Opção sem nome' }))
 }
 
 function normalizeVarName(name: string): string {
@@ -282,7 +291,7 @@ function advance(session: Session, graph: Graph, nodeId: string, visited: Set<st
   applyContextVariables(node, session.context)
   let next: Session = { ...session, currentNodeId: nodeId, context: session.context }
   if (isOptionsNode(node)) {
-    return appendBot(next, node, nodeOptions(node))
+    return appendBot(next, node, nodeOptions(node, graph.outgoing.get(node.id)))
   }
   next = appendBot(next, node)
   if (nodeWaitsForInput(node)) return next
@@ -312,7 +321,7 @@ export function sendMessage(session: Session, nodes: RuntimeNode[], edges: Runti
   if (next.currentNodeId) {
     const current = graph.nodeById.get(next.currentNodeId)
     if (current && isOptionsNode(current)) {
-      const options = nodeOptions(current)
+      const options = nodeOptions(current, graph.outgoing.get(current.id))
       const picked = options.find(option => normalize(input) === normalize(option.label) || normalize(input).includes(normalize(option.label)))
       if (picked) return chooseOptionFromGraph(next, graph, picked.id)
     }
