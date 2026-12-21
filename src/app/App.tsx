@@ -13,6 +13,7 @@ import { StyleLab } from '../features/stylelab/StyleLab'
 import { StyleLab2 } from '../features/stylelab/StyleLab2'
 import { AtendimentosPage } from '../features/atendimentos/AtendimentosPage'
 import { DashboardPage } from '../features/dashboard/DashboardPage'
+import { DocsPage } from '../features/docs/DocsPage'
 import { ProjectNluPage } from '../features/projects/ProjectNluPage'
 import { ProjectAiSettingsPage } from '../features/projects/ProjectAiSettingsPage'
 import { ProjectKnowledgePage } from '../features/projects/ProjectKnowledgePage'
@@ -69,6 +70,7 @@ function AppRoutes() {
     <Route path="/flows/:flowId" element={auth.account ? <Suspense fallback={<main className="center-screen" role="status">Carregando editor...</main>}><FlowRoute /></Suspense> : <Navigate to="/login" replace />} />
     <Route path="/atendimentos" element={auth.account ? <AtendimentosPage /> : <Navigate to="/login" replace />} />
     <Route path="/dashboard" element={auth.account ? <DashboardPage /> : <Navigate to="/login" replace />} />
+    <Route path="/docs" element={auth.account ? <DocsPage /> : <Navigate to="/login" replace />} />
     <Route path="/usuarios" element={auth.account?.admin ? <UsersPage /> : <Navigate to={auth.account ? '/portfolios' : '/login'} replace />} />
     <Route path="*" element={<Navigate to={auth.account ? '/portfolios' : '/login'} replace />} />
   </Routes>
