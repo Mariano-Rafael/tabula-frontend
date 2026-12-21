@@ -16,6 +16,7 @@ import { DashboardPage } from '../features/dashboard/DashboardPage'
 import { ProjectNluPage } from '../features/projects/ProjectNluPage'
 import { ProjectAiSettingsPage } from '../features/projects/ProjectAiSettingsPage'
 import { ProjectKnowledgePage } from '../features/projects/ProjectKnowledgePage'
+import { ProjectChannelsPage } from '../features/projects/ProjectChannelsPage'
 import { UsersPage } from '../features/users/UsersPage'
 const EditorPage = lazy(() => import('../features/editor/EditorPage').then(module => ({ default: module.EditorPage })))
 
@@ -43,6 +44,10 @@ function ProjectKnowledgeRoute() {
   const { projectId, portfolioId } = useParams()
   return <ProjectKnowledgePage key={portfolioId ?? projectId} />
 }
+function ProjectChannelsRoute() {
+  const { projectId, portfolioId } = useParams()
+  return <ProjectChannelsPage key={portfolioId ?? projectId} />
+}
 
 function AppRoutes() {
   const auth = useAuth()
@@ -55,10 +60,12 @@ function AppRoutes() {
     <Route path="/portfolios/:portfolioId/nlu" element={auth.account ? <ProjectNluRoute /> : <Navigate to="/login" replace />} />
     <Route path="/portfolios/:portfolioId/ai-settings" element={auth.account ? <ProjectAiSettingsRoute /> : <Navigate to="/login" replace />} />
     <Route path="/portfolios/:portfolioId/knowledge" element={auth.account ? <ProjectKnowledgeRoute /> : <Navigate to="/login" replace />} />
+    <Route path="/portfolios/:portfolioId/channels" element={auth.account ? <ProjectChannelsRoute /> : <Navigate to="/login" replace />} />
     <Route path="/projects/:projectId" element={auth.account ? <ProjectRoute /> : <Navigate to="/login" replace />} />
     <Route path="/projects/:projectId/nlu" element={auth.account ? <ProjectNluRoute /> : <Navigate to="/login" replace />} />
     <Route path="/projects/:projectId/ai-settings" element={auth.account ? <ProjectAiSettingsRoute /> : <Navigate to="/login" replace />} />
     <Route path="/projects/:projectId/knowledge" element={auth.account ? <ProjectKnowledgeRoute /> : <Navigate to="/login" replace />} />
+    <Route path="/projects/:projectId/channels" element={auth.account ? <ProjectChannelsRoute /> : <Navigate to="/login" replace />} />
     <Route path="/flows/:flowId" element={auth.account ? <Suspense fallback={<main className="center-screen" role="status">Carregando editor...</main>}><FlowRoute /></Suspense> : <Navigate to="/login" replace />} />
     <Route path="/atendimentos" element={auth.account ? <AtendimentosPage /> : <Navigate to="/login" replace />} />
     <Route path="/dashboard" element={auth.account ? <DashboardPage /> : <Navigate to="/login" replace />} />
