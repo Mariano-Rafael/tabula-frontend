@@ -690,8 +690,10 @@ textarea { resize: vertical; }
 .local-node .local-output { margin: 0; padding: 0 12px 0 0; border: 0; border-radius: 0; overflow-wrap: anywhere; }
 .flow-canvas .local-node .react-flow__handle { width: 10px; height: 10px; border: 1px solid var(--cv-handle); background: var(--node-accent); }
 .local-node-response { padding: 12px 14px 15px; }
-.local-node-response span { color: var(--cv-faint); font-size: .64rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.local-node-response > span { color: var(--cv-faint); font-size: .64rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .local-node-response p { margin: 6px 0 0; color: var(--cv-text-soft); font-size: .75rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.node-var-token { padding: 0 5px; border-radius: 5px; background: color-mix(in srgb, #7c4dff 11%, transparent); color: #5b2ee6; font-weight: 700; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.canvas-workspace[data-theme="dark"] .node-var-token { background: color-mix(in srgb, #a78bfa 18%, transparent); color: #c4b5fd; }
 .local-node-webhook { display: grid; gap: 6px; padding: 12px 14px 15px; }
 .local-node-webhook > span { color: var(--cv-faint); font-size: .64rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
 .local-node-webhook-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -736,6 +738,11 @@ textarea { resize: vertical; }
 .local-node-option input:disabled { color: var(--cv-text); opacity: 1; }
 .local-node-add-option { padding: 5px 0; border: 0; background: transparent; color: var(--cv-muted); text-align: left; font-size: .7rem; cursor: pointer; }
 .local-node-add-option:hover { color: var(--cv-text); }
+.local-node-reask-badge { display: flex; align-items: center; padding: 6px 14px 10px; border-top: 1px dashed var(--cv-border-soft); }
+.local-node-reask-badge span { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, #f59e0b 15%, var(--cv-surface)); color: #b45309; font-size: .64rem; font-weight: 800; }
+.canvas-workspace[data-theme="dark"] .local-node-reask-badge span { background: color-mix(in srgb, #f59e0b 20%, var(--cv-surface)); color: #fcd34d; }
+.inspector-reask { margin: 10px 0; padding: 10px 12px; border: 1px solid color-mix(in srgb, #f59e0b 32%, var(--cv-border-soft)); border-radius: 10px; background: color-mix(in srgb, #f59e0b 5%, var(--cv-surface)); }
+.inspector-reask summary { color: var(--cv-text); font-size: .8rem; font-weight: 700; cursor: pointer; }
 .canvas-edge-dot { pointer-events: none; }
 .canvas-alignment-lines { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
 .canvas-alignment-lines line { stroke: #0ea5e9; stroke-width: 1; stroke-dasharray: 6 3; }
