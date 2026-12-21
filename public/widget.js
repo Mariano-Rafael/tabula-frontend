@@ -7,7 +7,21 @@
   var token = (script.getAttribute('data-token') || '').trim();
   if (!token) return;
 
-  var apiBase = (script.getAttribute('data-api-base') || '').trim();
+  function sanitizeColor(value) {
+    return typeof value === 'string' && /^#[0-9A-Fa-f]{6}$/.test(value.trim()) ? value.trim() : '#7c4dff';
+  }
+
+  function sanitizeApiBase(raw) {
+    if (!raw) return '';
+    if (raw.charAt(0) === '/') return raw;
+    try {
+      var parsed = new URL(raw);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') return parsed.origin + parsed.pathname;
+    } catch (_) { /* fall back to script origin */ }
+    return '';
+  }
+
+  var apiBase = sanitizeApiBase((script.getAttribute('data-api-base') || '').trim());
   if (!apiBase) {
     try {
       apiBase = new URL(script.src, window.location.href).origin + '/api/v1/public/chat';
@@ -23,7 +37,7 @@
     sessionId: null,
     finished: false,
     title: script.getAttribute('data-title') || 'Assistente Virtual',
-    color: script.getAttribute('data-color') || '#7c4dff',
+    color: sanitizeColor(script.getAttribute('data-color')),
     messages: [],
     options: []
   };
@@ -178,7 +192,7 @@
       .then(function (data) {
         state.sessionId = data.sessionId;
         if (data.widgetTitle) state.title = data.widgetTitle;
-        if (data.widgetColor) state.color = data.widgetColor;
+        if (data.widgetColor) state.color = sanitizeColor(data.widgetColor);
         (data.messages || []).forEach(function (t) { state.messages.push({ role: 'bot', text: t }); });
         state.options = data.options || [];
         state.finished = data.state !== 'WAITING';
@@ -236,7 +250,7 @@
   api('/config', { method: 'GET' })
     .then(function (cfg) {
       if (cfg.widgetTitle) state.title = cfg.widgetTitle;
-      if (cfg.widgetColor) state.color = cfg.widgetColor;
+      if (cfg.widgetColor) state.color = sanitizeColor(cfg.widgetColor);
       applyTheme();
     })
     .catch(function () { /* keep fallback title/color */ });
