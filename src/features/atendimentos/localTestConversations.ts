@@ -38,6 +38,23 @@ export interface RuntimeEntityStat {
   count: number
 }
 
+export interface RuntimeNodeFallbackStat {
+  nodeId: string
+  nodeLabel: string
+  totalTurns: number
+  fallbackTurns: number
+  fallbackRate: number
+}
+
+export interface RuntimeUnmatchedUtterance {
+  projectId: string
+  text: string
+  count: number
+  lastNodeLabel: string | null
+  topScore: number | null
+  suggestedIntent: string | null
+}
+
 export interface RuntimeAnalytics {
   totalSessions: number
   totalTurns: number
@@ -47,6 +64,8 @@ export interface RuntimeAnalytics {
   avgConfidence: number | null
   topIntents: RuntimeIntentStat[]
   topEntities: RuntimeEntityStat[]
+  nodeFallbacks: RuntimeNodeFallbackStat[]
+  unmatchedUtterances: RuntimeUnmatchedUtterance[]
 }
 
 export interface SimulationOverview {
@@ -189,23 +208,61 @@ export function useRuntimeHistory(id: string | null) {
   })
 }
 
+function buildRuntimeFilterQuery(filter: AtendimentoFilterValue): string {
+  const params = new URLSearchParams()
+  if (filter.flowId) params.set('flowId', filter.flowId)
+  if (filter.dateFrom) {
+    const parsed = Date.parse(filter.dateFrom)
+    if (Number.isFinite(parsed)) params.set('from', new Date(parsed).toISOString())
+  }
+  if (filter.dateTo) {
+    const parsed = Date.parse(filter.dateTo)
+    if (Number.isFinite(parsed)) params.set('to', new Date(parsed + 60_000 - 1).toISOString())
+  }
+  return params.toString() ? `?${params.toString()}` : ''
+}
+
+export async function downloadRuntimeTranscriptsCsv(projectIds: string[], filter: AtendimentoFilterValue): Promise<void> {
+  if (!projectIds.length) throw new Error('Nenhum projeto selecionado para exportar.')
+  const baseUrl = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
+  const suffix = buildRuntimeFilterQuery(filter)
+  const chunks = await mapLimited([...projectIds].sort(), async projectId => {
+    const response = await fetch(`${baseUrl}/projects/${encodeURIComponent(projectId)}/runtime-transcripts.csv${suffix}`, {
+      credentials: 'include',
+      headers: { Accept: 'text/csv' },
+    })
+    if (!response.ok) throw new Error('Não foi possível exportar as transcrições.')
+    return response.text()
+  })
+  let header = ''
+  const rows: string[] = []
+  for (const chunk of chunks) {
+    const clean = chunk.replace(/^\uFEFF/, '')
+    const lines = clean.split(/\r?\n/).filter(line => line.length > 0)
+    if (!lines.length) continue
+    if (!header) header = lines[0]
+    rows.push(...lines.slice(1))
+  }
+  const csvContent = '\uFEFF' + [header || 'sessao_id;projeto_id;fluxo_id;aberto_em;turno;mensagem_usuario;intencao;confianca;entidades;resposta_bot;no_atual;estado', ...rows].join('\r\n') + '\r\n'
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  const today = new Date().toISOString().slice(0, 10)
+  anchor.href = url
+  anchor.download = `transcricoes-tabula-${today}.csv`
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
+}
+
 export function useRuntimeAnalytics(projectIds: string[], filter: AtendimentoFilterValue, enabled: boolean) {
   const sortedIds = [...projectIds].sort()
   return useQuery({
     queryKey: ['runtime-analytics', sortedIds, filter.flowId, filter.dateFrom, filter.dateTo],
     enabled: enabled && sortedIds.length > 0 && isAtendimentoDateRangeValid(filter),
     queryFn: async ({ signal }): Promise<RuntimeAnalytics | null> => {
-      const params = new URLSearchParams()
-      if (filter.flowId) params.set('flowId', filter.flowId)
-      if (filter.dateFrom) {
-        const parsed = Date.parse(filter.dateFrom)
-        if (Number.isFinite(parsed)) params.set('from', new Date(parsed).toISOString())
-      }
-      if (filter.dateTo) {
-        const parsed = Date.parse(filter.dateTo)
-        if (Number.isFinite(parsed)) params.set('to', new Date(parsed + 60_000 - 1).toISOString())
-      }
-      const suffix = params.toString() ? `?${params.toString()}` : ''
+      const suffix = buildRuntimeFilterQuery(filter)
       const responses = await mapLimited(sortedIds, async projectId => {
         try {
           const result = await request<RuntimeAnalytics>(`/projects/${encodeURIComponent(projectId)}/runtime-analytics${suffix}`, { signal })
@@ -224,6 +281,8 @@ export function useRuntimeAnalytics(projectIds: string[], filter: AtendimentoFil
       let confWeight = 0
       const intents = new Map<string, { count: number; confSum: number; confCount: number }>()
       const entities = new Map<string, number>()
+      const nodeFallbacksMap = new Map<string, { nodeId: string; nodeLabel: string; totalTurns: number; fallbackTurns: number }>()
+      const unmatchedMap = new Map<string, RuntimeUnmatchedUtterance>()
       for (const item of valid) {
         totalSessions += item.totalSessions
         totalTurns += item.totalTurns
@@ -245,6 +304,26 @@ export function useRuntimeAnalytics(projectIds: string[], filter: AtendimentoFil
         for (const ent of item.topEntities) {
           entities.set(ent.entity, (entities.get(ent.entity) ?? 0) + ent.count)
         }
+        for (const nf of item.nodeFallbacks ?? []) {
+          const key = `${nf.nodeId}::${nf.nodeLabel}`
+          const prev = nodeFallbacksMap.get(key) ?? { nodeId: nf.nodeId, nodeLabel: nf.nodeLabel, totalTurns: 0, fallbackTurns: 0 }
+          prev.totalTurns += nf.totalTurns
+          prev.fallbackTurns += nf.fallbackTurns
+          nodeFallbacksMap.set(key, prev)
+        }
+        for (const utt of item.unmatchedUtterances ?? []) {
+          const key = `${utt.projectId}::${utt.text.toLowerCase()}`
+          const prev = unmatchedMap.get(key)
+          if (!prev) {
+            unmatchedMap.set(key, { ...utt })
+          } else {
+            prev.count += utt.count
+            if (utt.topScore !== null && (prev.topScore === null || utt.topScore > prev.topScore)) {
+              prev.topScore = utt.topScore
+              prev.suggestedIntent = utt.suggestedIntent
+            }
+          }
+        }
       }
       const topIntents = [...intents.entries()]
         .sort((a, b) => b[1].count - a[1].count || a[0].localeCompare(b[0]))
@@ -254,6 +333,13 @@ export function useRuntimeAnalytics(projectIds: string[], filter: AtendimentoFil
         .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
         .slice(0, 8)
         .map(([entity, count]) => ({ entity, count }))
+      const nodeFallbacks: RuntimeNodeFallbackStat[] = [...nodeFallbacksMap.values()]
+        .map(nf => ({ ...nf, fallbackRate: nf.totalTurns > 0 ? nf.fallbackTurns / nf.totalTurns : 0 }))
+        .sort((a, b) => b.fallbackTurns - a.fallbackTurns || b.fallbackRate - a.fallbackRate || a.nodeLabel.localeCompare(b.nodeLabel, 'pt-BR'))
+        .slice(0, 8)
+      const unmatchedUtterances = [...unmatchedMap.values()]
+        .sort((a, b) => b.count - a.count || a.text.localeCompare(b.text, 'pt-BR'))
+        .slice(0, 15)
       return {
         totalSessions,
         totalTurns,
@@ -263,6 +349,8 @@ export function useRuntimeAnalytics(projectIds: string[], filter: AtendimentoFil
         avgConfidence: confWeight > 0 ? confWeightedSum / confWeight : null,
         topIntents,
         topEntities,
+        nodeFallbacks,
+        unmatchedUtterances,
       }
     },
     placeholderData: keepPreviousData,
